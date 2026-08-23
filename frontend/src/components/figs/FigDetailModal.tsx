@@ -11,7 +11,8 @@ export function FigDetailModal({
   detail, staps, districts, allCircles, lacs,
   editingFig, editForm, setEditForm, onEditClick, onSaveEdit, onCancelEdit,
   canEditDetails, canToggleActive, canManageMembership, onToggleActive, onClose,
-  memberFarmer, setMemberFarmer, detailUnassignedFarmers, onAddMember,
+  memberFarmer, setMemberFarmer, detailUnassignedFarmers, onAddMember, onRemoveMember,
+  minMembers,
   presForm, setPresForm, onSetPresident,
   assetTypes, editAssets, editNewAssets, setEditNewAssets, onDeleteAsset,
 }: {
@@ -21,6 +22,7 @@ export function FigDetailModal({
   canEditDetails: boolean; canToggleActive: boolean; canManageMembership: boolean;
   onToggleActive: () => void; onClose: () => void;
   memberFarmer: string; setMemberFarmer: (v: string) => void; detailUnassignedFarmers: Farmer[]; onAddMember: () => void;
+  onRemoveMember: (m: FigDetail["members"][number]) => void; minMembers: number;
   presForm: PresForm; setPresForm: (f: PresForm) => void; onSetPresident: () => void;
   assetTypes: AssetType[]; editAssets: AssetInstance[];
   editNewAssets: AssetRow[]; setEditNewAssets: (rows: AssetRow[]) => void; onDeleteAsset: (assetId: string) => void;
@@ -53,7 +55,8 @@ export function FigDetailModal({
           )}
           <FigMembersPanel members={detail.members} canManage={canManageMembership}
                           detailUnassignedFarmers={detailUnassignedFarmers} memberFarmer={memberFarmer}
-                          setMemberFarmer={setMemberFarmer} onAddMember={onAddMember} />
+                          setMemberFarmer={setMemberFarmer} onAddMember={onAddMember}
+                          onRemoveMember={onRemoveMember} minMembers={minMembers} />
           {canManageMembership && (
             <FigPresidentPanel members={detail.members} presForm={presForm} setPresForm={setPresForm}
                               onSetPresident={onSetPresident} />

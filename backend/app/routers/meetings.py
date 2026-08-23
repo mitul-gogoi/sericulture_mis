@@ -143,6 +143,15 @@ def _apply_yield_entries(db: Session, entries: list[dict], *, yield_month: str, 
         if not farmer or not stap:
             db.rollback()
             raise HTTPException(400, f"Invalid farmer or activity for entry {e.get('farmer_id')}")
+        # A deactivated farmer must have no production recorded against them by anyone — not the
+        # FIG President on their behalf, and not themselves. Enforced here rather than in each
+        # caller because every yield write in the app (meeting submission, solo submission, and
+        # the correction-accept path) funnels through this one loop.
+        if not farmer.is_active:
+            db.rollback()
+            raise HTTPException(
+                400, f"{farmer.first_name} {farmer.last_name} is deactivated — no production or "
+                     f"stock can be recorded for them.")
         if e["stap_id"] not in (farmer.stap_ids or []):
             db.rollback()
             raise HTTPException(400, f"Activity {e['stap_id']} is not assigned to farmer {farmer.id}")

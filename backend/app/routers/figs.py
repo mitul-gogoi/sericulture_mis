@@ -107,8 +107,7 @@ def create_fig(body: FigIn, user: User = Depends(require_roles("DISTRICT_ADMIN")
                db: Session = Depends(get_session)):
     if user.role == "DISTRICT_ADMIN" and body.district_id != active_district(user):
         raise HTTPException(403, "District scope mismatch")
-    settings = db.query(FigSettings).first()
-    min_members = settings.min_members if settings else 1
+    min_members = min_fig_members(db)
     if len(body.member_ids) < min_members:
         raise HTTPException(400, f"At least {min_members} member(s) required to register a FIG")
     dupes = db.query(FigMember).filter(FigMember.farmer_id.in_(body.member_ids), FigMember.is_active).all()
@@ -195,8 +194,10 @@ def list_figs(
 
     def _rows_with_members(figs: list[Fig]) -> list[dict]:
         fig_ids = [f.id for f in figs]
-        counts = dict(db.query(FigMember.fig_id, func.count(FigMember.id)).filter(
-            FigMember.fig_id.in_(fig_ids or [""]), FigMember.is_active).group_by(FigMember.fig_id).all())
+        counts = dict(db.query(FigMember.fig_id, func.count(FigMember.id))
+                      .join(Farmer, Farmer.id == FigMember.farmer_id)
+                      .filter(FigMember.fig_id.in_(fig_ids or [""]), FigMember.is_active,
+                              Farmer.is_active).group_by(FigMember.fig_id).all())
         names = member_names_by_fig(fig_ids, db)
         acts = _activity_ids_by_fig(db, fig_ids)
         out = []
@@ -230,7 +231,8 @@ def get_fig(fig_id: str, user: User = Depends(get_current_user), db: Session = D
         raise HTTPException(403, "District scope mismatch")
     if user.role == "FIG_PRESIDENT" and f.id != user.fig_id:
         raise HTTPException(403, "FIG scope mismatch")
-    members = db.query(FigMember).filter(FigMember.fig_id == fig_id, FigMember.is_active).all()
+    members = (db.query(FigMember).join(Farmer, Farmer.id == FigMember.farmer_id)
+               .filter(FigMember.fig_id == fig_id, FigMember.is_active, Farmer.is_active).all())
     farmer_ids = [m.farmer_id for m in members]
     farmers = {fr.id: fr for fr in db.query(Farmer).filter(Farmer.id.in_(farmer_ids or [""])).all()}
     data = f.model_dump()
@@ -271,7 +273,7 @@ def update_fig(fig_id: str, body: FigUpdateIn,
 
 @router.patch("/{fig_id}/active")
 def toggle_fig(fig_id: str, body: ActiveToggleIn,
-               user: User = Depends(require_roles("STATE_ADMIN", "DISTRICT_ADMIN")),
+               user: User = Depends(require_roles("DISTRICT_ADMIN")),
                db: Session = Depends(get_session)):
     fig = db.query(Fig).filter(Fig.id == fig_id).first()
     if not fig:
@@ -283,8 +285,32 @@ def toggle_fig(fig_id: str, body: ActiveToggleIn,
     return {"ok": True, "is_active": fig.is_active}
 
 
+def active_member_count(db: Session, fig_id: str) -> int:
+    """A FIG's real strength: an active membership row whose farmer is ALSO still active.
+
+    Deactivating a farmer has to make the FIG genuinely smaller, otherwise the
+    minimum-strength rule can never fire — the count would stay put while the FIG quietly
+    lost a working member. Every place that reports or enforces a member count goes
+    through this."""
+    return (db.query(func.count(FigMember.id))
+            .join(Farmer, Farmer.id == FigMember.farmer_id)
+            .filter(FigMember.fig_id == fig_id, FigMember.is_active, Farmer.is_active)
+            .scalar() or 0)
+
+
+def min_fig_members(db: Session) -> int:
+    settings = db.query(FigSettings).first()
+    return settings.min_members if settings else 1
+
+
+def _president_farmer_id(db: Session, fig_id: str) -> Optional[str]:
+    row = db.query(FigMember.farmer_id).filter(
+        FigMember.fig_id == fig_id, FigMember.role == "President", FigMember.is_active).first()
+    return row[0] if row else None
+
+
 @router.post("/members")
-def add_member(body: FigMemberIn, user: User = Depends(require_roles("STATE_ADMIN", "DISTRICT_ADMIN")),
+def add_member(body: FigMemberIn, user: User = Depends(require_roles("DISTRICT_ADMIN")),
                db: Session = Depends(get_session)):
     fig = db.query(Fig).filter(Fig.id == body.fig_id).first()
     if not fig:
@@ -299,11 +325,25 @@ def add_member(body: FigMemberIn, user: User = Depends(require_roles("STATE_ADMI
 
 
 @router.delete("/members/{member_id}")
-def remove_member(member_id: str, user: User = Depends(require_roles("STATE_ADMIN", "DISTRICT_ADMIN")),
+def remove_member(member_id: str, user: User = Depends(require_roles("DISTRICT_ADMIN")),
                   db: Session = Depends(get_session)):
     m = db.query(FigMember).filter(FigMember.id == member_id).first()
     if not m:
         raise HTTPException(404, "Not found")
+    fig = db.query(Fig).filter(Fig.id == m.fig_id).first()
+    # This check did not exist at all before: any District Admin could remove a member from
+    # any FIG in any district. Unreachable while there was no UI; live the moment there is one.
+    if not fig or fig.district_id != active_district(user):
+        raise HTTPException(403, "District scope mismatch")
+    if m.role == "President":
+        raise HTTPException(
+            400, "This member is the FIG President. Assign the presidency to another member "
+                 "first, then remove them.")
+    minimum = min_fig_members(db)
+    if active_member_count(db, m.fig_id) <= minimum:
+        raise HTTPException(
+            400, f"{fig.fig_name} is already at the minimum of {minimum} member(s). "
+                 f"Add a replacement member first, then remove this one.")
     m.is_active = False
     m.exit_date = datetime.now(timezone.utc)
     db.commit()
@@ -311,7 +351,7 @@ def remove_member(member_id: str, user: User = Depends(require_roles("STATE_ADMI
 
 
 @router.post("/president")
-def set_president(body: PresidentSetIn, user: User = Depends(require_roles("STATE_ADMIN", "DISTRICT_ADMIN")),
+def set_president(body: PresidentSetIn, user: User = Depends(require_roles("DISTRICT_ADMIN")),
                   db: Session = Depends(get_session)):
     fig = db.query(Fig).filter(Fig.id == body.fig_id).first()
     if not fig:

@@ -61,6 +61,11 @@ export function FarmerViewModal({
           <ViewField label="Religion" value={religionName(viewing.religion_id)} />
           <ViewField label="Family members (male)" value={viewing.family_member_male} />
           <ViewField label="Family members (female)" value={viewing.family_member_female} />
+          <ViewField label="Head of family" value={viewing.head_name} />
+          <ViewField label="Relation to head" value={viewing.head_relation} />
+          <ViewField label="Head Aadhaar" value={viewing.head_aadhaar_masked} />
+          <ViewField label="Individual income (annual)" value={viewing.individual_income_annual} />
+          <ViewField label="Household income (annual)" value={viewing.household_income_annual} />
           <ViewField label="District" value={districtName(viewing.district_id)} />
           <ViewField label="Sericulture Circle" value={circleName(viewing.seri_circle_id)} />
           <ViewField label="LAC" value={lacName(viewing.seri_circle_id, viewCircles, lacs)} />

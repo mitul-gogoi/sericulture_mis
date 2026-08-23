@@ -22,6 +22,11 @@ def public_farmer_dict(f: Farmer) -> dict:
     d.pop("aadhaar_enc", None)
     d.pop("aadhaar_last4", None)
     d["aadhaar_masked"] = mask_aadhaar(f.aadhaar_last4)
+    # The head's blind index is just as brute-forceable, and it identifies a third party who
+    # never consented — so it is stripped on exactly the same grounds. Only the mask goes out.
+    d.pop("head_aadhaar_hash", None)
+    d.pop("head_aadhaar_last4", None)
+    d["head_aadhaar_masked"] = mask_aadhaar(f.head_aadhaar_last4)
     return d
 
 
@@ -118,6 +123,11 @@ def farmer_report_rows(query: Query, db: Session) -> list[dict]:
             "religion_name": religion_names.get(f.religion_id),
             "family_member_male": f.family_member_male,
             "family_member_female": f.family_member_female,
+            "head_name": f.head_name,
+            "head_relation": f.head_relation,
+            "head_aadhaar_masked": mask_aadhaar(f.head_aadhaar_last4),
+            "individual_income_annual": f.individual_income_annual,
+            "household_income_annual": f.household_income_annual,
             "village_name": f.village_name,
             "gaon_panchayat": f.gaon_panchayat,
             "development_block": f.development_block,
@@ -207,3 +217,69 @@ def activity_onboarding_rows(db: Session, user, district_id: Optional[str] = Non
     } for a, st in activities]
 
     return {"items": items, "distinct_farmers": len(farmer_ids)}
+
+
+def family_summary_rows(db: Session, user, district_id: Optional[str] = None,
+                        month: Optional[str] = None, from_date: Optional[str] = None,
+                        to_date: Optional[str] = None) -> dict:
+    """How many FAMILIES are enrolled, as distinct from how many farmers.
+
+    Two farmers are the same household when they name the same head of family, which is
+    detected by comparing `head_aadhaar_hash` — the HMAC blind index already used for
+    duplicate detection. No plaintext Aadhaar is involved at any point, and the hash never
+    leaves this function.
+
+    Why a farmer count is not the answer: several earning members of one household can each
+    register in their own right, so farmers >= families always. The gap between the two
+    numbers is the point of this report, so both are returned.
+
+    `unlinked` counts farmers with no head recorded — legacy rows the backfill could not
+    resolve because they had no Aadhaar. Each is counted as its own family (never merged,
+    since we cannot prove they belong together), and surfaced separately so the data-quality
+    backlog is visible rather than silently inflating the headline.
+    """
+    q = db.query(Farmer.district_id, Farmer.head_aadhaar_hash)
+    if user.role == "DISTRICT_ADMIN":
+        q = q.filter(Farmer.district_id == active_district(user))
+    elif district_id:
+        q = q.filter(Farmer.district_id == district_id)
+    if month:
+        q = q.filter(func.to_char(Farmer.created_at, "YYYY-MM") == month)
+    if from_date:
+        q = q.filter(Farmer.created_at >= _parse_date(from_date, "from_date"))
+    if to_date:
+        q = q.filter(Farmer.created_at < _parse_date(to_date, "to_date") + timedelta(days=1))
+
+    district_names = {d.id: d.district_name for d in db.query(District).all()}
+    per_district: dict[str, set] = {}
+    per_district_unlinked: dict[str, int] = {}
+    all_heads: set = set()
+    unlinked = 0
+    farmers = 0
+
+    for did, head in q.all():
+        farmers += 1
+        if head:
+            all_heads.add(head)
+            per_district.setdefault(did, set()).add(head)
+        else:
+            unlinked += 1
+            per_district_unlinked[did] = per_district_unlinked.get(did, 0) + 1
+
+    # A household spanning two districts would otherwise be counted once per district and
+    # then again in the state total, so the two figures are computed independently rather
+    # than the total being a sum of the rows.
+    items = sorted(
+        ({"district_id": did,
+          "district_name": district_names.get(did, "—"),
+          "families": len(heads) + per_district_unlinked.get(did, 0),
+          "unlinked": per_district_unlinked.get(did, 0)}
+         for did, heads in per_district.items()),
+        key=lambda r: r["district_name"])
+    for did, n in per_district_unlinked.items():
+        if did not in per_district:
+            items.append({"district_id": did, "district_name": district_names.get(did, "—"),
+                          "families": n, "unlinked": n})
+
+    return {"items": items, "families": len(all_heads) + unlinked,
+            "farmers": farmers, "unlinked": unlinked}

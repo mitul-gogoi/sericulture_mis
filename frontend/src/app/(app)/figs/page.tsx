@@ -226,6 +226,20 @@ export default function FIGsPage() {
       qc.invalidateQueries({ queryKey: ["figs-report"] });
     } catch (e: any) { toast.error(fmtErr(e.response?.data?.detail)); }
   };
+  // The server enforces both rules (president, minimum strength); the confirm here is
+  // only so a removal is never one stray click, matching lands/page.tsx's verify flow.
+  const removeMember = async (m: { id: string; farmer?: { first_name?: string; last_name?: string } | null }) => {
+    const who = m.farmer ? `${m.farmer.first_name ?? ""} ${m.farmer.last_name ?? ""}`.trim() : "this member";
+    if (!window.confirm(`Remove ${who} from this FIG?`)) return;
+    try {
+      await api.delete(`/figs/members/${m.id}`);
+      toast.success("Member removed");
+      qc.invalidateQueries({ queryKey: ["fig", detailId] });
+      qc.invalidateQueries({ queryKey: ["farmers-unassigned-detail"] });
+      qc.invalidateQueries({ queryKey: ["figs-report"] });
+    } catch (e: any) { toast.error(fmtErr(e.response?.data?.detail)); }
+  };
+
   const setPresident = async () => {
     try { await api.post("/figs/president", { fig_id: detailId, ...presForm });
       toast.success("President set"); setPresForm({ farmer_id: "" });
@@ -390,6 +404,7 @@ export default function FIGsPage() {
           onToggleActive={toggleFigActive} onClose={() => { setDetailId(null); setEditingFig(false); setEditForm(null); setEditNewAssets([]); }}
           memberFarmer={memberFarmer} setMemberFarmer={setMemberFarmer}
           detailUnassignedFarmers={detailUnassignedFarmers} onAddMember={addMember}
+          onRemoveMember={removeMember} minMembers={minMembers}
           presForm={presForm} setPresForm={setPresForm} onSetPresident={setPresident}
           assetTypes={assetTypes} editAssets={editAssets} editNewAssets={editNewAssets}
           setEditNewAssets={setEditNewAssets} onDeleteAsset={deleteFigAsset}

@@ -46,6 +46,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // left in localStorage the interceptor would keep sending it and the server would refuse
   // every request, with no switcher on screen to correct it.
   useEffect(() => {
+    // Wait for hydration. On a full page load `user` is null for the first render, and
+    // clearing the key here would wipe the officer's chosen district before it has been
+    // read back -- so every refresh silently dropped a multi-district admin to their
+    // primary. Only act once we actually know who is signed in.
+    if (!hydrated) return;
     if (!user || user.role !== "DISTRICT_ADMIN") {
       if (activeDistrictId !== null) setActiveDistrictId(null);
       localStorage.removeItem(DISTRICT_KEY);
@@ -59,7 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const next = saved && ids.includes(saved) ? saved : ids[0];
     if (localStorage.getItem(DISTRICT_KEY) !== next) localStorage.setItem(DISTRICT_KEY, next);
     if (next !== activeDistrictId) setActiveDistrictId(next);
-  }, [user?.id, user?.role, (user?.district_ids || []).join(","), user?.district_id]);
+  }, [hydrated, user?.id, user?.role, (user?.district_ids || []).join(","), user?.district_id]);
 
   const setActiveDistrict = (id: string) => {
     // Written to both places on purpose: React state so query keys change and every list

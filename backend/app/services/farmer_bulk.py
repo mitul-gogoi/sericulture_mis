@@ -34,6 +34,17 @@ YES_NO = ["Yes", "No"]
 # Read-only, derived from the Sericulture Circle — never parsed, never stored.
 LAC_KEY = "lac_display"
 
+# Captured for the Directorate's own records only. Deliberately IGNORED by the parser and
+# stored nowhere: a FIG does not exist at farmer-import time, so there is nothing to attach
+# a presidency to. Same "template-only column" treatment as LAC_KEY above.
+FIG_PRESIDENT_KEY = "fig_president_display"
+
+# Skipped when turning a sheet row into a farmer payload — display-only or template-only.
+UNPARSED_KEYS = {LAC_KEY, FIG_PRESIDENT_KEY}
+
+HEAD_RELATIONS = ["Self", "Spouse", "Son", "Daughter", "Father", "Mother",
+                  "Brother", "Sister", "Other"]
+
 SHEET_FARMERS = "Farmers"
 SHEET_REFERENCE = "Reference"
 SHEET_INSTRUCTIONS = "Instructions"
@@ -102,6 +113,16 @@ COLUMNS: list[Column] = [
     Column("Religion", "religion_id", True, "Religions", "Hindu"),
     Column("Family Members (Male)", "family_member_male", True, None, "2"),
     Column("Family Members (Female)", "family_member_female", True, None, "3"),
+    # Head of family — mandatory, and the key that makes families countable. When the
+    # relation is Self the head Aadhaar may be left blank; the importer reuses the farmer's own.
+    Column("Head of Family (Name)", "head_name", True, None, "Rekha Das"),
+    Column("Relation to Head", "head_relation", True, "HeadRelations", "Self"),
+    Column("Head of Family (Aadhaar)", "head_aadhaar_no", True, None, "123456789012",
+           "12 digits — leave blank if Relation is Self"),
+    Column("Individual Income (Annual)", "individual_income_annual", False, None, "48000",
+           "Optional — rupees"),
+    Column("Household Income (Annual)", "household_income_annual", False, None, "120000",
+           "Optional — rupees"),
     # ---- the 15 silk type / activity Yes/No columns are expanded here ----
     Column("Experience (years)", "experience_years", True, None, "12"),
     Column("Experience in Activities", "experience_activity_ids", True, None,
@@ -116,6 +137,9 @@ COLUMNS: list[Column] = [
     Column("Bank Name", "bank_name", True, None, "State Bank of India"),
     Column("Branch Name", "branch_name", True, None, "Chandrapur"),
     Column("IFSC Code", "ifsc_code", True, None, "SBIN0007654"),
+    # Last column, as specified. Information only — see FIG_PRESIDENT_KEY.
+    Column("FIG President", FIG_PRESIDENT_KEY, False, "YesNo", "No",
+           "For your records only — not imported"),
 ]
 
 MANDATORY_HEADERS = [c.header for c in COLUMNS if c.required and c.key != "district_name"]
@@ -188,6 +212,7 @@ def _reference_lists(vocab: dict) -> dict[str, list[str]]:
         "Districts": [vocab["district_name"]],
         "Genders": GENDERS,
         "FarmerTypes": FARMER_TYPES,
+        "HeadRelations": HEAD_RELATIONS,
         "YesNo": YES_NO,
         "Circles": sorted(vocab["circles"]),
         "Castes": sorted(vocab["castes"]),
@@ -360,19 +385,31 @@ def _write_instructions(wb, vocab: dict, headers: list[str]) -> None:
     line("Mandatory (at least one)",
          "One of the silk type / activity columns must be Yes — a farmer must produce something.")
     line("Optional", ", ".join(OPTIONAL_HEADERS))
+    line("Head of family",
+         "Name, Relation and Aadhaar of the head are mandatory — they are what lets the "
+         "Directorate count FAMILIES rather than only farmers. Two farmers who name the same "
+         "head are recorded as one family. If the farmer IS the head, choose Relation 'Self' "
+         "and leave the head's Aadhaar blank; their own is used. The head's Aadhaar is never "
+         "stored in readable form: only a one-way fingerprint and the last 4 digits are kept.")
+    line("Income", "Both income columns are optional. The supporting document for household "
+                   "income is uploaded per farmer afterwards, from Edit Farmer.")
+    line("FIG President",
+         "Captured for your records only. It is IGNORED on upload and nothing is stored, "
+         "because a FIG does not exist yet at the point farmers are imported. Assign the "
+         "president in FIG Management once the FIG has been created.")
     line("Not collected here",
-         "Photo and Bank passbook are uploaded per farmer after import, from Edit Farmer. "
-         "The Farmer Code is generated automatically. Person-with-disability is not recorded "
-         "by this sheet.")
+         "Photo, Bank passbook and the household-income document are uploaded per farmer after "
+         "import, from Edit Farmer. The Farmer Code is generated automatically. "
+         "Person-with-disability is not recorded by this sheet.")
     line("Editing later",
          "Every farmer created by this upload can be edited afterwards from Farmer Management, "
          "exactly like one registered through the form — including adding more land parcels "
          "or assets than the single set this sheet carries.")
     ws.append([])
     line("Dropdown columns",
-         "Gender, Sericulture Circle, Farmer Type, Education Level, Caste, Religion, Land Type, "
-         "Asset Type and every activity column pick from the Reference sheet. Everything else "
-         "is typed.")
+         "Gender, Sericulture Circle, Farmer Type, Education Level, Caste, Religion, "
+         "Relation to Head, Land Type, Asset Type, FIG President and every activity column "
+         "pick from the Reference sheet. Everything else is typed.")
     line("LAC",
          "Fills itself as soon as you choose the Sericulture Circle — leave it alone. It is "
          "shown for your reference only and is ignored on upload, because the application "
@@ -554,9 +591,10 @@ def _row_to_payload(cells: dict, vocab: dict, by_label: dict, by_id: dict,
                 f"Download a fresh template if you meant a different one.")
 
     for col in COLUMNS:
-        if col.key in ("district_name", "date_of_birth", "aadhaar_no", LAC_KEY,
-                       "experience_activity_ids", "land_type", "dag_no", "patta_no",
-                       "asset_type_id", "asset_quantity", "asset_year"):
+        if col.key in ({"district_name", "date_of_birth", "aadhaar_no",
+                        "head_aadhaar_no", "head_relation",
+                        "experience_activity_ids", "land_type", "dag_no", "patta_no",
+                        "asset_type_id", "asset_quantity", "asset_year"} | UNPARSED_KEYS):
             continue
         raw = _clean(cells.get(col.key))
         if not raw:
@@ -581,6 +619,13 @@ def _row_to_payload(cells: dict, vocab: dict, by_label: dict, by_id: dict,
                 err.add(f"{col.header} '{raw}' is not a known value")
             payload[col.key] = resolved
             continue
+        if col.key in ("individual_income_annual", "household_income_annual"):
+            amount = _parse_float(raw)
+            if amount is None or amount < 0:
+                err.add(f"{col.header} must be a number (rupees), or left blank")
+            else:
+                payload[col.key] = amount
+            continue
         if col.key in ("experience_years", "family_member_male", "family_member_female"):
             number = _parse_int(raw)
             if number is None or number < 0:
@@ -592,6 +637,7 @@ def _row_to_payload(cells: dict, vocab: dict, by_label: dict, by_id: dict,
 
     _dob(cells, payload, err)
     _aadhaar(cells, payload, err)
+    _head_of_family(cells, payload, err)
     _experience_activities(cells, by_label, payload, err)
     _production_activities(cells, by_id, stap_by_activity, payload, err)
     _land(cells, payload, err)
@@ -622,6 +668,61 @@ def _aadhaar(cells: dict, payload: dict, err: RowErrors) -> None:
         payload["aadhaar_no"] = normalize_aadhaar(raw)
     except ValueError as exc:
         err.add(str(exc))
+
+
+def _head_of_family(cells: dict, payload: dict, err: RowErrors) -> None:
+    """Head name, relation, and the head's Aadhaar digits.
+
+    The digits are passed through as `head_aadhaar_no` and hashed by the importer, exactly
+    like the farmer's own — never stored raw. When the relation is Self the column may be
+    left blank and the farmer's own number is reused, which also guarantees the two hashes
+    match so a single-farmer household counts as one family."""
+    relation = _clean(cells.get("head_relation"))
+    if not relation:
+        err.add("Relation to Head is required")
+    elif relation not in HEAD_RELATIONS:
+        err.add(f"Relation to Head must be one of: {', '.join(HEAD_RELATIONS)}")
+    else:
+        payload["head_relation"] = relation
+
+    raw = _clean(cells.get("head_aadhaar_no"))
+    if relation == "Self":
+        # payload["aadhaar_no"] is already normalized by _aadhaar() above, or absent if it
+        # failed — in which case that error is already reported and this one would be noise.
+        own = payload.get("aadhaar_no")
+        if raw:
+            try:
+                typed = normalize_aadhaar(raw)
+            except ValueError as exc:
+                err.add(f"Head of Family (Aadhaar): {exc}")
+                return
+            if own and typed != own:
+                err.add("Relation to Head is 'Self', so the head's Aadhaar must match the "
+                        "farmer's own — or leave the head column blank.")
+                return
+            payload["head_aadhaar_no"] = typed
+        elif own:
+            payload["head_aadhaar_no"] = own
+        return
+
+    if not raw:
+        err.add("Head of Family (Aadhaar) is required unless Relation to Head is 'Self'")
+        return
+    try:
+        payload["head_aadhaar_no"] = normalize_aadhaar(raw)
+    except ValueError as exc:
+        err.add(f"Head of Family (Aadhaar): {exc}")
+
+
+def _parse_float(value: Any) -> Optional[float]:
+    """Income cells: tolerate '48,000' and '48000.00', reject anything else."""
+    text = _clean(value).replace(",", "")
+    if not text:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        return None
 
 
 def _experience_activities(cells: dict, by_label: dict, payload: dict, err: RowErrors) -> None:

@@ -10,7 +10,8 @@ from sqlalchemy.exc import IntegrityError
 from app.core.db import get_session
 from app.core.deps import get_current_user, require_roles
 from app.core.security import hash_password, DEFAULT_FARMER_PASSWORD
-from app.core.aadhaar import normalize_aadhaar, aadhaar_hash, aadhaar_fields, aadhaar_decrypt
+from app.core.aadhaar import (normalize_aadhaar, aadhaar_hash, aadhaar_fields, aadhaar_decrypt,
+                              head_aadhaar_fields)
 from app.models import (
     Farmer, User, FigMember, SilkTypeActivityProduct, Land, AssetInstance, AssetType,
     Fig, Meeting, FarmerSubmission, FarmerSubmissionCorrection, FarmerDraftEntry, _now,
@@ -55,6 +56,32 @@ def _aadhaar_digits_or_400(raw: str) -> str:
         raise HTTPException(400, str(exc))
 
 
+# Relation of the farmer to the head of their family. A fixed list rather than a master
+# table, matching how `gender` and `farmer_type` are already handled — promote it to a
+# master if the Directorate ever needs to edit it without a deploy.
+HEAD_RELATIONS = ("Self", "Spouse", "Son", "Daughter", "Father", "Mother",
+                  "Brother", "Sister", "Other")
+
+
+def _head_digits_or_400(relation: Optional[str], head_aadhaar_no: Optional[str],
+                        own_digits: Optional[str]) -> str:
+    """Resolve the head's Aadhaar digits, which are then hashed and discarded.
+
+    When the relation is "Self" the head *is* the farmer, so their own number is reused
+    rather than made the officer type the same 12 digits twice — and it guarantees the two
+    hashes match, which is what lets a single-farmer household count as one family."""
+    if relation not in HEAD_RELATIONS:
+        raise HTTPException(400, f"Relation to head must be one of: {', '.join(HEAD_RELATIONS)}")
+    if relation == "Self":
+        if not own_digits:
+            raise HTTPException(
+                400, "The farmer's own Aadhaar is required when they are their own head of family")
+        return own_digits
+    if not head_aadhaar_no:
+        raise HTTPException(400, "Head of family Aadhaar is required")
+    return _aadhaar_digits_or_400(head_aadhaar_no)
+
+
 def _require_output_staps(db: Session, stap_ids: list[str]) -> None:
     if not stap_ids:
         return
@@ -88,7 +115,7 @@ def _next_farmer_seq(db: Session) -> int:
 
 
 def _persist_farmer(db: Session, data: dict, aadhaar_digits: Optional[str],
-                    created_by_user_id: str) -> Farmer:
+                    created_by_user_id: str, head_digits: Optional[str] = None) -> Farmer:
     """Build the Farmer plus its login, lands and assets. Shared by the Register Farmer
     dialog and the bulk import so the two paths can never drift; the caller owns the
     commit, which is what lets a bulk import be all-or-nothing."""
@@ -96,9 +123,13 @@ def _persist_farmer(db: Session, data: dict, aadhaar_digits: Optional[str],
     land_rows = data.pop("lands", []) or []
     asset_rows = data.pop("assets", []) or []
     data.pop("aadhaar_no", None)  # write-only input — stored as the three derived columns below
+    data.pop("head_aadhaar_no", None)  # likewise: hashed to a blind index, digits discarded
     farmer = Farmer(farmer_code=_fcode(_next_farmer_seq(db)), **data)
     if aadhaar_digits:
         _set_aadhaar(farmer, aadhaar_digits)
+    if head_digits:
+        for k, v in head_aadhaar_fields(head_digits).items():
+            setattr(farmer, k, v)
     db.add(farmer)
     db.flush()
     db.add(User(
@@ -215,7 +246,10 @@ async def bulk_import(file: UploadFile = File(...),
     try:
         for payload in ready:
             aadhaar_digits = payload.get("aadhaar_no")
-            farmer = _persist_farmer(db, payload, aadhaar_digits, user.id)
+            # Already normalized and cross-checked by the sheet validator, so it is passed
+            # straight through rather than re-resolved here.
+            head_digits = payload.get("head_aadhaar_no")
+            farmer = _persist_farmer(db, payload, aadhaar_digits, user.id, head_digits)
             created.append(farmer)
         db.commit()
     except IntegrityError:
@@ -240,6 +274,9 @@ def create_farmer(body: FarmerIn, user: User = Depends(require_roles("DISTRICT_A
         aadhaar_digits = _aadhaar_digits_or_400(body.aadhaar_no)
         if db.query(Farmer).filter(Farmer.aadhaar_hash == aadhaar_hash(aadhaar_digits)).first():
             raise HTTPException(400, "Aadhaar already registered")
+    # Head of family is mandatory. No duplicate check here, unlike the farmer's own Aadhaar —
+    # several farmers sharing one head is exactly what identifies them as a single household.
+    head_digits = _head_digits_or_400(body.head_relation, body.head_aadhaar_no, aadhaar_digits)
     _require_output_staps(db, body.stap_ids)
     for land in body.lands:
         if land.land_type not in VALID_LAND_TYPES:
@@ -257,7 +294,7 @@ def create_farmer(body: FarmerIn, user: User = Depends(require_roles("DISTRICT_A
             if at.ownership_level == "FIG":
                 raise HTTPException(400, f"'{at.name}' is a FIG-level shared asset — it cannot be declared for an individual farmer")
 
-    farmer = _persist_farmer(db, body.model_dump(), aadhaar_digits, user.id)
+    farmer = _persist_farmer(db, body.model_dump(), aadhaar_digits, user.id, head_digits)
     db.commit()
     db.refresh(farmer)
     return {"id": farmer.id, "farmer_code": farmer.farmer_code}
@@ -522,6 +559,34 @@ def get_own_draft(month: str, user: User = Depends(require_roles("FARMER")), db:
     return {"draft_month": draft.draft_month, "entries": draft.payload.get("entries") or [], "updated_at": draft.updated_at}
 
 
+@router.get("/transfer-lookup")
+def transfer_lookup(aadhaar: str, user: User = Depends(require_roles("DISTRICT_ADMIN")),
+                    db: Session = Depends(get_session)):
+    """Find a farmer anywhere in the state by Aadhaar, so a receiving District Admin can pull
+    them across. Reuses the blind index already used for duplicate detection.
+
+    Returns the minimum needed to confirm it is the right person — name, code, current
+    district, status — and nothing else. A farmer who is still active cannot be pulled: their
+    current District Admin has to deactivate them first, which is what keeps a transfer
+    deliberate at both ends rather than something one side can do unilaterally."""
+    digits = _aadhaar_digits_or_400(aadhaar)
+    f = db.query(Farmer).filter(Farmer.aadhaar_hash == aadhaar_hash(digits)).first()
+    if not f:
+        raise HTTPException(404, "No farmer is registered with that Aadhaar")
+    district = db.query(District).filter(District.id == f.district_id).first()
+    here = f.district_id == active_district(user)
+    return {
+        "farmer_id": f.id, "farmer_code": f.farmer_code,
+        "name": " ".join(filter(None, [f.first_name, f.middle_name, f.last_name])),
+        "district_name": district.district_name if district else None,
+        "is_active": f.is_active, "in_your_district": here,
+        "can_pull": (not f.is_active) and not here,
+        "reason": ("They are already in your district" if here else
+                   f"Still active in {district.district_name if district else 'their district'} — "
+                   f"that District Admin must deactivate them first" if f.is_active else None),
+    }
+
+
 @router.get("/{farmer_id}")
 def get_farmer(farmer_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_session)):
     f = db.query(Farmer).filter(Farmer.id == farmer_id).first()
@@ -569,30 +634,144 @@ def update_farmer(farmer_id: str, body: FarmerUpdateIn,
         if new_hash != f.aadhaar_hash and db.query(Farmer).filter(
                 Farmer.aadhaar_hash == new_hash, Farmer.id != farmer_id).first():
             raise HTTPException(400, "Aadhaar already registered")
+    # Same rule for the head's Aadhaar: an untouched masked field must not clobber the hash.
+    # The head is only recomputed when the officer actually supplies digits, or when the
+    # relation is changed to "Self" (which re-points the head at the farmer themselves).
+    head_raw = data.pop("head_aadhaar_no", None)
+    new_relation = data.get("head_relation")
+    if new_relation is not None and new_relation not in HEAD_RELATIONS:
+        raise HTTPException(400, f"Relation to head must be one of: {', '.join(HEAD_RELATIONS)}")
+    head_digits = None
+    if head_raw:
+        head_digits = _aadhaar_digits_or_400(head_raw)
+    elif new_relation == "Self" and f.head_relation != "Self":
+        own = aadhaar_digits or (aadhaar_decrypt(f.aadhaar_enc) if f.aadhaar_enc else None)
+        if not own:
+            raise HTTPException(
+                400, "The farmer's own Aadhaar is required when they are their own head of family")
+        head_digits = own
     if "stap_ids" in data:
         _require_output_staps(db, data["stap_ids"])
     for k, v in data.items():
         setattr(f, k, v)
     if aadhaar_digits:
         _set_aadhaar(f, aadhaar_digits)
+        # Keeping the farmer as their own head means the two hashes must stay in step,
+        # otherwise changing their Aadhaar would silently split them into a new family.
+        if f.head_relation == "Self" and not head_digits:
+            head_digits = aadhaar_digits
+    if head_digits:
+        for k, v in head_aadhaar_fields(head_digits).items():
+            setattr(f, k, v)
     f.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(f)
     return public_farmer_dict(f)
 
 
+def deactivation_blocker(db: Session, farmer_id: str) -> Optional[str]:
+    """Why this farmer cannot be deactivated right now, or None if they can.
+
+    Returned as a message rather than raised so the UI can grey the toggle out and explain
+    why up front, instead of the officer discovering it from a 400 after clicking."""
+    from app.routers.figs import active_member_count, min_fig_members  # circular at module level
+
+    m = (db.query(FigMember).join(Fig, Fig.id == FigMember.fig_id)
+         .filter(FigMember.farmer_id == farmer_id, FigMember.is_active).first())
+    if not m:
+        return None
+    fig = db.query(Fig).filter(Fig.id == m.fig_id).first()
+    fig_name = fig.fig_name if fig else "their FIG"
+    if m.role == "President":
+        return (f"This farmer is the President of {fig_name}. Assign the presidency to another "
+                f"member first, then deactivate them.")
+    minimum = min_fig_members(db)
+    if active_member_count(db, m.fig_id) <= minimum:
+        return (f"{fig_name} is already at the minimum of {minimum} member(s). Add a replacement "
+                f"member first, then deactivate this farmer.")
+    return None
+
+
+@router.get("/{farmer_id}/deactivation-check")
+def check_deactivation(farmer_id: str, user: User = Depends(require_roles("DISTRICT_ADMIN")),
+                       db: Session = Depends(get_session)):
+    f = db.query(Farmer).filter(Farmer.id == farmer_id).first()
+    if not f:
+        raise HTTPException(404, "Not found")
+    if f.district_id != active_district(user):
+        raise HTTPException(403, "District scope mismatch")
+    reason = deactivation_blocker(db, farmer_id)
+    return {"can_deactivate": reason is None, "reason": reason}
+
+
 @router.patch("/{farmer_id}/active")
 def toggle_farmer(farmer_id: str, body: ActiveToggleIn,
-                  user: User = Depends(require_roles("STATE_ADMIN", "DISTRICT_ADMIN")),
+                  user: User = Depends(require_roles("DISTRICT_ADMIN")),
                   db: Session = Depends(get_session)):
     f = db.query(Farmer).filter(Farmer.id == farmer_id).first()
     if not f:
         raise HTTPException(404, "Not found")
-    if user.role == "DISTRICT_ADMIN" and f.district_id != active_district(user):
+    if f.district_id != active_district(user):
         raise HTTPException(403, "District scope mismatch")
+
+    login = db.query(User).filter(User.farmer_id == farmer_id).first()
+    if not body.is_active:
+        reason = deactivation_blocker(db, farmer_id)
+        if reason:
+            raise HTTPException(400, reason)
+        # Deactivation has to actually stop the farmer working, or it means nothing: the login
+        # is disabled, and the membership row goes with it so the FIG's strength really drops.
+        db.query(FigMember).filter(FigMember.farmer_id == farmer_id, FigMember.is_active).update(
+            {"is_active": False, "exit_date": datetime.now(timezone.utc)},
+            synchronize_session=False)
+        if login:
+            login.is_active = False
+    elif login:
+        # Reactivation restores the login but deliberately NOT FIG membership — rejoining a
+        # FIG is an explicit act in FIG Management, subject to its own rules.
+        login.is_active = True
+
     f.is_active = body.is_active
     db.commit()
     return {"ok": True, "is_active": f.is_active}
+
+
+class FarmerTransferIn(BaseModel):
+    seri_circle_id: str
+
+
+@router.post("/{farmer_id}/transfer")
+def transfer_farmer(farmer_id: str, body: FarmerTransferIn,
+                    user: User = Depends(require_roles("DISTRICT_ADMIN")),
+                    db: Session = Depends(get_session)):
+    """Pull a deactivated farmer into a circle in the caller's own district, and reactivate.
+
+    `farmer_code` is deliberately untouched — it identifies the person for the life of their
+    record, so their history, land and assets follow them rather than being re-keyed. Past
+    production keeps the district it was submitted under, which is correct for reporting."""
+    f = db.query(Farmer).filter(Farmer.id == farmer_id).first()
+    if not f:
+        raise HTTPException(404, "Not found")
+    if f.is_active:
+        raise HTTPException(400, "This farmer is still active. Their current District Admin "
+                                 "must deactivate them before they can be transferred.")
+    target = active_district(user)
+    circle = db.query(SericultureCircle).filter(
+        SericultureCircle.id == body.seri_circle_id,
+        SericultureCircle.district_id == target).first()
+    if not circle:
+        raise HTTPException(400, "That Sericulture Circle is not in your district")
+
+    f.district_id = target
+    f.seri_circle_id = circle.id
+    f.is_active = True
+    f.updated_at = datetime.now(timezone.utc)
+    login = db.query(User).filter(User.farmer_id == farmer_id).first()
+    if login:
+        login.district_id = target
+        login.is_active = True
+    db.commit()
+    return {"ok": True, "farmer_code": f.farmer_code, "seri_circle_id": circle.id}
 
 
 @router.post("/{farmer_id}/reset-password")

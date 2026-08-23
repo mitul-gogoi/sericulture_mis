@@ -83,6 +83,21 @@ def aadhaar_fields(digits: str) -> dict:
     }
 
 
+def head_aadhaar_fields(digits: str) -> dict:
+    """Stored columns for the HEAD of the family — blind index and last 4 only.
+
+    Deliberately no ciphertext, unlike aadhaar_fields() above. The head is a third party who
+    was not present at registration and did not consent in front of the officer, so their full
+    number must not be recoverable from this database. The hash is all family grouping needs
+    (farmers sharing a head hash are one household); the last 4 is all a District Admin needs
+    to confirm they typed the right person.
+    """
+    return {
+        "head_aadhaar_last4": digits[-4:],
+        "head_aadhaar_hash": aadhaar_hash(digits),
+    }
+
+
 def mask_aadhaar(last4: Optional[str]) -> Optional[str]:
     """Display form for every role except the farmer viewing their own record."""
     return f"{'*' * 8}{last4}" if last4 else None
