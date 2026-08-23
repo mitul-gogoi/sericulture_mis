@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 #
 # Deploy the Sericulture MIS to the APP SERVER (192.168.18.193).
-# Run ON that server, from /opt/sericulture.
+# Run ON that server, from /opt/sericulture/app.
 #
 #   ./deploy.sh            deploy the current master
+#   ./deploy.sh --yes      same, but do not stop to ask about a migration (needed when
+#                          running over `ssh host ./deploy.sh`, where there is no terminal)
 #   ./deploy.sh --rollback go back to the previously deployed images
 #
 # There is no staging environment, so every deploy is a production deploy. The whole
@@ -16,7 +18,21 @@
 # production data BEFORE deploying it. See DEPLOY.md Part 10.
 set -euo pipefail
 
-COMPOSE="docker compose -f docker-compose.prod.yml"
+# Which compose file? Ask the running container rather than assuming. The stack on the
+# SDC server was brought up from docker-compose.deploy.yml (the IP-only, HTTP-only interim
+# file), NOT docker-compose.prod.yml. Hardcoding the wrong one does not fail loudly -- it
+# builds a SECOND, parallel stack and collides on port 80.
+COMPOSE_FILE="$(docker inspect seri-backend   --format '{{index .Config.Labels "com.docker.compose.project.config_files"}}' 2>/dev/null || true)"
+if [[ -n "$COMPOSE_FILE" && -f "$COMPOSE_FILE" ]]; then
+  :                                    # running stack tells us definitively
+elif [[ -f docker-compose.deploy.yml ]]; then
+  COMPOSE_FILE="docker-compose.deploy.yml"
+elif [[ -f docker-compose.prod.yml ]]; then
+  COMPOSE_FILE="docker-compose.prod.yml"
+else
+  COMPOSE_FILE=""
+fi
+COMPOSE="docker compose -f ${COMPOSE_FILE}"
 DB_HOST="192.168.18.194"
 DB_NAME="sericulture_mis"
 DB_USER="seri_app"
@@ -27,7 +43,13 @@ IMAGES=(seri-backend seri-frontend)
 log() { printf '\n\033[1;32m==>\033[0m %s\n' "$*"; }
 die() { printf '\n\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
-[[ -f docker-compose.prod.yml ]] || die "run this from /opt/sericulture (docker-compose.prod.yml not found)"
+[[ -n "$COMPOSE_FILE" ]] || die "no compose file here -- run this from /opt/sericulture/app"
+log "Using compose file: ${COMPOSE_FILE}"
+
+ASSUME_YES=0
+for arg in "$@"; do
+  [[ "$arg" == "--yes" ]] && ASSUME_YES=1
+done
 
 # ---------------------------------------------------------------- rollback
 if [[ "${1:-}" == "--rollback" ]]; then
@@ -114,8 +136,18 @@ if git diff --name-only "${BEFORE}" "${AFTER}" | grep -q '^backend/alembic/versi
   echo
   echo "     *** This deploy contains an Alembic migration. ***"
   echo "     It will run automatically at backend startup and a code rollback will NOT undo it."
-  read -r -p "     Have you already tested it against a local restore of production data? [y/N] " ok
-  [[ "$ok" == "y" || "$ok" == "Y" ]] || die "stopping — test the migration locally first (DEPLOY.md Part 10)"
+  if [[ "$ASSUME_YES" -eq 1 ]]; then
+    echo "     --yes given: proceeding on the assumption it was tested locally."
+  elif [[ ! -t 0 ]]; then
+    # Over `ssh host ./deploy.sh` there is no TTY, so `read` gets EOF instantly and the
+    # answer is empty -- which used to abort EVERY migration deploy with a message that
+    # made it look like the operator had said no. Be explicit instead of silently failing.
+    die "this deploy contains a migration and there is no terminal to confirm on.
+       Test it locally first (DEPLOY.md Part 10), then re-run:  ./deploy.sh --yes"
+  else
+    read -r -p "     Have you already tested it against a local restore of production data? [y/N] " ok
+    [[ "$ok" == "y" || "$ok" == "Y" ]] || die "stopping — test the migration locally first (DEPLOY.md Part 10)"
+  fi
 fi
 
 # ---------------------------------------------------------------- 4. build + start
@@ -125,9 +157,18 @@ $COMPOSE up -d --build
 # ---------------------------------------------------------------- 5. verify
 log "5/5  Waiting for the backend to come up"
 for i in $(seq 1 30); do
+  # Try HTTPS first, then plain HTTP. The SDC stack is currently HTTP-only (no
+  # certificate yet), so checking only HTTPS would time out and report failure on a
+  # deploy that actually succeeded -- the worst kind of false alarm, because the
+  # obvious next move is an unnecessary rollback.
   if curl -fsk https://localhost/api >/dev/null 2>&1; then
-    log "Deployed. GET /api is responding."
+    log "Deployed. GET /api is responding (https)."
     curl -sk https://localhost/api; echo
+    exit 0
+  fi
+  if curl -fs http://localhost/api >/dev/null 2>&1; then
+    log "Deployed. GET /api is responding (http)."
+    curl -s http://localhost/api; echo
     exit 0
   fi
   sleep 2
