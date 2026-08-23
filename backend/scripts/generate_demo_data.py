@@ -13,6 +13,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from _guard import refuse_if_not_local
+
 from sqlmodel import SQLModel
 from sqlalchemy import text
 from app.core.db import SessionLocal
@@ -686,6 +688,10 @@ if __name__ == "__main__":
         print("This will WIPE ALL DATA in the database and regenerate rich demo data.")
         print("Re-run with --confirm to proceed: python scripts/generate_demo_data.py --confirm")
         sys.exit(1)
+
+    # Only ever against the local database. --confirm proves you meant to run this;
+    # this proves you meant to run it HERE. See scripts/_guard.py.
+    refuse_if_not_local()
 
     db = SessionLocal()
     try:

@@ -34,6 +34,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from _guard import refuse_if_not_local
+
 from sqlalchemy import text  # noqa: E402
 
 from app.core.db import SessionLocal  # noqa: E402
@@ -109,6 +111,10 @@ def main() -> None:
         print(__doc__)
         print("Refusing to run without --confirm.")
         sys.exit(1)
+
+    # Only ever against the local database. --confirm proves you meant to run this;
+    # this proves you meant to run it HERE. See scripts/_guard.py.
+    refuse_if_not_local()
 
     db = SessionLocal()
     try:

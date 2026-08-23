@@ -18,6 +18,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from _guard import refuse_if_not_local
+
 from sqlalchemy import text
 from app.core.db import SessionLocal
 from app.core.security import hash_password
@@ -80,6 +82,10 @@ def main() -> None:
         print("is preserved. A single new State Admin login is created afterward.")
         print("Re-run with --confirm to proceed.")
         sys.exit(1)
+
+    # Only ever against the local database. --confirm proves you meant to run this;
+    # this proves you meant to run it HERE. See scripts/_guard.py.
+    refuse_if_not_local()
 
     db = SessionLocal()
     try:
