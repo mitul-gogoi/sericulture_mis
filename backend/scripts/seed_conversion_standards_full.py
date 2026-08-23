@@ -60,10 +60,12 @@ PAIRS = {
         ("Eri Egg (DFL)", "Eri Pupa"): (17, 21),
         # Eri Spinning — Eri shell ratio 8.93-16.78% across published studies -> cocoon(kg)
         # -> raw silk(kg).
-        ("Eri Cocoon", "Eri Raw Silk"): (12, 16),
+        ("Eri Cocoon", "Eri Machine-Spun Raw Silk"): (12, 16),
+        ("Eri Cocoon", "Eri Hand-Spun Raw Silk"): (12, 16),
         # Eri Weaving — fabric meters per kg raw silk yarn: no single published figure
         # (varies by fabric weight/weave); reasonable order-of-magnitude estimate.
-        ("Eri Raw Silk", "Eri Fabric"): (600, 900),
+        ("Eri Machine-Spun Raw Silk", "Eri Fabric"): (600, 900),
+        ("Eri Hand-Spun Raw Silk", "Eri Fabric"): (600, 900),
     },
     "Muga": {
         ("Seedlings for Muga", "Quality Leaves for Muga Silkworm Rearing"): (400, 600),
@@ -74,11 +76,12 @@ PAIRS = {
         # outdoor-rearing mortality, per published rearing-practice figures).
         ("Muga Egg (DFL)", "Muga Cocoon"): (4200, 5200),
         # Muga Reeling, output 1/2 — published figure: ~4500-5500 cocoons per kg raw silk.
-        ("Muga Cocoon", "Muga Raw Silk"): (15, 20),
+        ("Muga Cocoon", "Muga Machine-Reeled Raw Silk"): (15, 20),
+        ("Muga Cocoon", "Muga Hand-Reeled Raw Silk"): (15, 20),
         # Muga Reeling, output 2/2 — reeling byproduct (waste/floss silk), roughly
         # proportional to cocoon input; estimate.
-        ("Muga Cocoon", "Muga Silk Waste"): (3, 5),
-        ("Muga Raw Silk", "Muga Fabric"): (600, 900),
+        ("Muga Machine-Reeled Raw Silk", "Muga Fabric"): (600, 900),
+        ("Muga Hand-Reeled Raw Silk", "Muga Fabric"): (600, 900),
     },
     "Mulberry": {
         ("Seedlings for Mulberry", "Quality Leaves for Mulberry Silkworm Rearing"): (400, 600),
@@ -88,9 +91,10 @@ PAIRS = {
         # studies (crossbreed to high-performing bivoltine).
         ("Mulberry Egg (DFL)", "Mulberry Cocoon"): (45, 65),
         # Mulberry Reeling, output 1/2 — renditta 6-8 for good bivoltine (100/renditta).
-        ("Mulberry Cocoon", "Mulberry Raw Silk"): (12, 16),
-        ("Mulberry Cocoon", "Mulberry Silk Waste"): (3, 5),
-        ("Mulberry Raw Silk", "Mulberry Fabric"): (600, 900),
+        ("Mulberry Cocoon", "Mulberry Machine-Reeled Raw Silk"): (12, 16),
+        ("Mulberry Cocoon", "Mulberry Hand-Reeled Raw Silk"): (12, 16),
+        ("Mulberry Machine-Reeled Raw Silk", "Mulberry Fabric"): (600, 900),
+        ("Mulberry Hand-Reeled Raw Silk", "Mulberry Fabric"): (600, 900),
     },
 }
 

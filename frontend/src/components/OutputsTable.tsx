@@ -1,32 +1,28 @@
 "use client";
-import type { StapOption, LossReason } from "@/lib/types";
+import type { StapOutputOption, LossReason } from "@/lib/types";
 
 export type OutputRowState = {
   planned?: string; actual?: string; sold_qty?: string; sold_rate?: string;
   stock?: string; next_plan?: string; loss_reason_id?: string;
 };
-export type ByproductRowState = Record<string, OutputRowState>;
+/** Every output of one activity, keyed by its STAP id. */
+export type OutputsState = Record<string, OutputRowState>;
 
 interface OutputsTableProps {
-  primary: StapOption | null;
-  primaryValue: OutputRowState;
-  onPrimaryChange: (field: string, val: string) => void;
-  byproductOptions: StapOption[];
-  byproductValue: ByproductRowState;
-  onByproductChange: (productId: string, field: string, val: string) => void;
+  /** All outputs of the activity, as equals. Eri Rearing gives cocoon AND pupa. */
+  outputs: StapOutputOption[];
+  value: OutputsState;
+  onChange: (stapId: string, field: string, val: string) => void;
   lossReasons: LossReason[];
 }
 
-function OutputRow({ name, uom, category, value, onChange, lossReasons }: {
-  name: string; uom: string; category: "primary" | "secondary";
+function OutputRow({ name, uom, value, onChange, lossReasons }: {
+  name: string; uom: string;
   value: OutputRowState; onChange: (field: string, val: string) => void; lossReasons: LossReason[];
 }) {
   return (
     <tr>
       <td>{name} <span style={{ color: "var(--text-muted)" }}>({uom})</span></td>
-      <td><span className={`badge ${category === "primary" ? "badge-success" : "badge-muted"}`}>
-        {category === "primary" ? "Primary Product" : "Secondary Product"}
-      </span></td>
       <td><input type="number" className="input" value={value.planned || ""}
         onChange={(e) => onChange("planned", e.target.value)} /></td>
       <td><input type="number" className="input" value={value.actual || ""}
@@ -50,27 +46,30 @@ function OutputRow({ name, uom, category, value, onChange, lossReasons }: {
   );
 }
 
-export function OutputsTable({ primary, primaryValue, onPrimaryChange, byproductOptions, byproductValue, onByproductChange, lossReasons }: OutputsTableProps) {
-  if (!primary && byproductOptions.length === 0) return null;
+/** One table per activity, one row per product it produces.
+ *
+ *  There is no Category column and no primary/byproduct distinction: an activity simply
+ *  produces one or more products, all of equal weight. Every field may be left blank —
+ *  nothing here is mandatory, because a farmer registered against an activity they have
+ *  not started yet will legitimately have the whole table empty for months.
+ */
+export function OutputsTable({ outputs, value, onChange, lossReasons }: OutputsTableProps) {
+  if (outputs.length === 0) return null;
 
   return (
     <div className="overflow-x-auto">
       <table className="seri-table">
         <thead>
           <tr>
-            <th>Product</th><th>Category</th><th>Planned Qty</th><th>Qty Produced</th>
+            <th>Product</th><th>Planned Qty</th><th>Qty Produced</th>
             <th>Qty Sold</th><th>Sold Rate</th><th>Current Stock</th><th>Next Month Plan</th><th>Loss Reason</th>
           </tr>
         </thead>
         <tbody>
-          {primary && (
-            <OutputRow name={primary.product_name} uom={primary.unit_of_measure} category="primary"
-              value={primaryValue} onChange={onPrimaryChange} lossReasons={lossReasons} />
-          )}
-          {byproductOptions.map((o) => (
-            <OutputRow key={o.product_id} name={o.product_name} uom={o.unit_of_measure} category="secondary"
-              value={byproductValue[o.product_id] || {}}
-              onChange={(field, val) => onByproductChange(o.product_id, field, val)}
+          {outputs.map((o) => (
+            <OutputRow key={o.stap_id} name={o.product_name} uom={o.unit_of_measure}
+              value={value[o.stap_id] || {}}
+              onChange={(field, val) => onChange(o.stap_id, field, val)}
               lossReasons={lossReasons} />
           ))}
         </tbody>

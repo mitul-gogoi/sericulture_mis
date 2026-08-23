@@ -117,16 +117,23 @@ def stap_options(stap_id: str, user: User = Depends(get_current_user), db: Sessi
     stap = db.query(SilkTypeActivityProduct).filter(SilkTypeActivityProduct.id == stap_id).first()
     if not stap:
         raise HTTPException(404, "Mapping not found")
-    primary = db.query(Product).filter(Product.id == stap.product_id).first()
     same_activity = db.query(SilkTypeActivityProduct).filter(
         SilkTypeActivityProduct.silk_type_id == stap.silk_type_id,
         SilkTypeActivityProduct.activity_id == stap.activity_id,
         SilkTypeActivityProduct.is_active,
     )
-    byproducts = db.query(Product).filter(
-        Product.is_byproduct, Product.is_active,
-        Product.id.in_(same_activity.filter(SilkTypeActivityProduct.role == "OUTPUT").with_entities(SilkTypeActivityProduct.product_id)),
-    ).all()
+    # Every OUTPUT of this activity, as equals. There is no primary/byproduct distinction:
+    # an activity simply produces one or more products (Eri Rearing gives cocoon AND pupa),
+    # and the form shows them as rows of one table. The caller passes any STAP of the
+    # activity -- which one is irrelevant, since everything here is activity-scoped.
+    output_rows = same_activity.filter(SilkTypeActivityProduct.role == "OUTPUT").all()
+    output_products = {p.id: p for p in db.query(Product).filter(
+        Product.is_active, Product.id.in_([r.product_id for r in output_rows] or [""])).all()}
+    outputs = [{
+        "stap_id": r.id, "product_id": p.id, "product_name": p.product_name,
+        "unit_of_measure": p.unit_of_measure,
+    } for r in output_rows if (p := output_products.get(r.product_id))]
+    outputs.sort(key=lambda o: o["product_name"])
     input_rows = same_activity.filter(SilkTypeActivityProduct.role == "INPUT").all()
     input_groups = {r.product_id: r.input_group for r in input_rows}
     input_row_by_product = {r.product_id: r for r in input_rows}
@@ -161,9 +168,12 @@ def stap_options(stap_id: str, user: User = Depends(get_current_user), db: Sessi
         return [{"id": s.id, "source_name": s.source_name, "requires_scheme": s.requires_scheme,
                  "is_own_source": s.is_own_source} for s in chosen]
 
+    activity_name = db.query(Activity.activity_name).filter(
+        Activity.id == stap.activity_id).scalar()
     return {
-        "primary": {"product_id": primary.id, "product_name": primary.product_name, "unit_of_measure": primary.unit_of_measure} if primary else None,
-        "byproducts": [{"product_id": p.id, "product_name": p.product_name, "unit_of_measure": p.unit_of_measure} for p in byproducts],
+        "activity_id": stap.activity_id,
+        "activity_name": activity_name,
+        "outputs": outputs,
         "inputs": [{
             "product_id": p.id, "product_name": p.product_name, "unit_of_measure": p.unit_of_measure,
             "input_group": input_groups.get(p.id),

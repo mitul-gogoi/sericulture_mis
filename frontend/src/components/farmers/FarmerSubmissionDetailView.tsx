@@ -1,5 +1,6 @@
 "use client";
 import type { FarmerSubmissionDetail } from "@/lib/types";
+import { groupByActivity } from "@/lib/groupEntries";
 
 export function FarmerSubmissionDetailView({ detail, actions }: { detail: FarmerSubmissionDetail; actions?: React.ReactNode }) {
   const { submission, entries } = detail;
@@ -31,52 +32,42 @@ export function FarmerSubmissionDetailView({ detail, actions }: { detail: Farmer
         {entries.length === 0 ? (
           <div className="text-sm" style={{ color: "var(--text-muted)" }}>No yield entries recorded.</div>
         ) : (
-          entries.map((e) => (
-            <div key={e.stap_id} className="mb-6">
-              <div className="flex items-center gap-2 mb-2">
-                <span className="font-semibold">{e.activity_name}</span>
-              </div>
-              <div className="overflow-x-auto mb-3">
-                <table className="seri-table">
-                  <thead><tr><th>Product</th><th>Planned</th><th>Actual</th><th>Sold Qty</th><th>Sold Rate</th><th>Stock</th><th>Next Plan</th><th>Loss Reason</th></tr></thead>
-                  <tbody>
-                    <tr>
-                      <td className="font-semibold">{e.output.product_name}</td>
-                      <td>{e.output.planned_yield}</td>
-                      <td>{e.output.actual_yield}</td>
-                      <td>{e.output.sold_quantity}</td>
-                      <td>{e.output.sold_rate}</td>
-                      <td>{e.output.stock_balance}</td>
-                      <td>{e.output.next_month_plan}</td>
-                      <td>{e.output.loss_reason_name || "—"}</td>
-                    </tr>
-                    {e.byproducts.map((b, i) => (
-                      <tr key={i}>
-                        <td>{b.product_name} <span className="badge badge-muted text-xs">Byproduct</span></td>
-                        <td>{b.planned_quantity}</td>
-                        <td>{b.quantity}</td>
-                        <td>{b.sold_quantity}</td>
-                        <td>{b.sold_rate}</td>
-                        <td>{b.stock_balance}</td>
-                        <td>{b.next_month_plan}</td>
-                        <td>{b.loss_reason_name || "—"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {e.inputs.length > 0 && (
-                <div className="overflow-x-auto">
+          groupByActivity(entries).map((grp) => (
+              <div key={grp.activity_id} className="mb-6">
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="font-semibold">{grp.activity_name}</span>
+                </div>
+                <div className="overflow-x-auto mb-3">
                   <table className="seri-table">
-                    <thead><tr><th>Input</th><th>Quantity</th><th>Source</th><th>Scheme</th></tr></thead>
+                    <thead><tr><th>Product</th><th>Planned</th><th>Actual</th><th>Sold Qty</th><th>Sold Rate</th><th>Stock</th><th>Next Plan</th><th>Loss Reason</th></tr></thead>
                     <tbody>
-                      {e.inputs.map((inp, i) => (
+                      {grp.outputs.map((o, i) => (
                         <tr key={i}>
-                          <td>{inp.product_name} <span style={{ color: "var(--text-muted)" }}>({inp.unit_of_measure})</span></td>
-                          <td>{inp.quantity}</td>
-                          <td>{inp.source_type_name || "—"}</td>
-                          <td>{inp.scheme_name || "—"}</td>
+                          <td className="font-semibold">{o.product_name}</td>
+                          <td>{o.planned_yield}</td>
+                          <td>{o.actual_yield}</td>
+                          <td>{o.sold_quantity}</td>
+                          <td>{o.sold_rate}</td>
+                          <td>{o.stock_balance}</td>
+                          <td>{o.next_month_plan}</td>
+                          <td>{o.loss_reason_name || "—"}</td>
                         </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {grp.inputs.length > 0 && (
+                  <div className="overflow-x-auto">
+                    <table className="seri-table">
+                      <thead><tr><th>Input</th><th>Quantity</th><th>Source</th><th>Scheme</th></tr></thead>
+                      <tbody>
+                        {grp.inputs.map((inp, i) => (
+                          <tr key={i}>
+                            <td>{inp.product_name} <span style={{ color: "var(--text-muted)" }}>({inp.unit_of_measure})</span></td>
+                            <td>{inp.quantity}</td>
+                            <td>{inp.source_type_name || "—"}</td>
+                            <td>{inp.scheme_name || "—"}</td>
+                          </tr>
                       ))}
                     </tbody>
                   </table>

@@ -6,12 +6,13 @@ import api, { fmtErr } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { CheckCircle } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import type { Farmer, Scheme, StapOptions, LossReason, StapOption, Stock, FarmerSubmissionDetail } from "@/lib/types";
-import { OutputsTable, OutputRowState, ByproductRowState } from "@/components/OutputsTable";
+import type { Farmer, Scheme, StapOptions, LossReason, Stock, FarmerSubmissionDetail, SilkTypeActivityProduct } from "@/lib/types";
+import { OutputsTable, OutputsState } from "@/components/OutputsTable";
 import { InputsTable, InputRowState } from "@/components/InputsTable";
 
-type ActivityState = { primaryOutput: OutputRowState; byproducts: ByproductRowState; inputs: InputRowState };
-function emptyActivity(): ActivityState { return { primaryOutput: {}, byproducts: {}, inputs: {} }; }
+/** One activity: inputs captured once, and a row per output keyed by its STAP id. */
+type ActivityState = { outputs: OutputsState; inputs: InputRowState };
+function emptyActivity(): ActivityState { return { outputs: {}, inputs: {} }; }
 
 function currentMonth() { return new Date().toISOString().slice(0, 7); }
 
@@ -32,6 +33,27 @@ export default function FarmerSubmitPage() {
     queryKey: ["farmer-me"], queryFn: async () => (await api.get("/farmers/me")).data, enabled: !!user,
   });
 
+  const { data: allStaps = [] } = useQuery<SilkTypeActivityProduct[]>({
+    queryKey: ["master-stap-all"],
+    queryFn: async () => (await api.get("/master/silk-type-activity-products?all=true")).data,
+  });
+  const activityOfStap = useMemo(() => {
+    const m: Record<string, string> = {};
+    for (const st of allStaps) m[st.id] = st.activity_id;
+    return m;
+  }, [allStaps]);
+  /** Distinct ACTIVITIES the farmer is registered for, in process order. Activity-driven so
+   *  an output added after they registered still appears for them. */
+  const acts = useMemo(() => {
+    const seen = new Map<string, { activity_id: string; activity_name: string; step_no: number; anyStapId: string }>();
+    for (const sid of me?.stap_ids || []) {
+      const meta = allStaps.find((x) => x.id === sid);
+      if (!meta || seen.has(meta.activity_id)) continue;
+      seen.set(meta.activity_id, { activity_id: meta.activity_id, activity_name: meta.activity_name, step_no: meta.step_no ?? 0, anyStapId: sid });
+    }
+    return [...seen.values()].sort((a, b) => a.step_no - b.step_no);
+  }, [me?.stap_ids, allStaps]);
+
   const { data: correctionSource } = useQuery<FarmerSubmissionDetail>({
     queryKey: ["farmer-submission-correction-source", correctSubmissionId],
     queryFn: async () => (await api.get(`/farmers/me/submissions/${correctSubmissionId}`)).data,
@@ -43,46 +65,37 @@ export default function FarmerSubmitPage() {
     setMonth(correctionSource.submission.submission_month);
     const newEntries: Record<string, ActivityState> = {};
     for (const e of correctionSource.entries) {
-      const byproducts: ByproductRowState = {};
-      for (const b of e.byproducts) {
-        byproducts[b.product_id] = {
-          actual: String(b.quantity), planned: String(b.planned_quantity),
-          next_plan: String(b.next_month_plan), stock: String(b.stock_balance),
-          sold_qty: String(b.sold_quantity), sold_rate: String(b.sold_rate),
-          loss_reason_id: b.loss_reason_id || undefined,
-        };
-      }
-      const inputs: InputRowState = {};
-      for (const i of e.inputs) {
-        inputs[i.product_id] = { quantity: String(i.quantity), source_type_id: i.source_type_id || undefined, scheme_id: i.scheme_id || undefined };
-      }
-      newEntries[e.stap_id] = {
-        primaryOutput: {
-          planned: String(e.output.planned_yield), actual: String(e.output.actual_yield),
-          next_plan: String(e.output.next_month_plan), stock: String(e.output.stock_balance),
-          sold_qty: String(e.output.sold_quantity), sold_rate: String(e.output.sold_rate),
-          loss_reason_id: e.output.loss_reason_id || undefined,
-        },
-        byproducts, inputs,
+      const activityId = (e as { activity_id?: string }).activity_id || activityOfStap[e.stap_id];
+      if (!activityId) continue;
+      const act = newEntries[activityId] || (newEntries[activityId] = emptyActivity());
+      act.outputs[e.stap_id] = {
+        planned: String(e.output.planned_yield), actual: String(e.output.actual_yield),
+        next_plan: String(e.output.next_month_plan), stock: String(e.output.stock_balance),
+        sold_qty: String(e.output.sold_quantity), sold_rate: String(e.output.sold_rate),
+        loss_reason_id: e.output.loss_reason_id || undefined,
       };
+      for (const i of e.inputs) {
+        act.inputs[i.product_id] = { quantity: String(i.quantity), source_type_id: i.source_type_id || undefined, scheme_id: i.scheme_id || undefined };
+      }
     }
     setEntries(newEntries);
     setPrefilled(true);
-  }, [correctionSource, prefilled]);
-
-  const stapIds = me?.stap_ids || [];
+  }, [correctionSource, prefilled, activityOfStap]);
 
   const optionsQueries = useQueries({
-    queries: stapIds.map((stapId) => ({
-      queryKey: ["stap-options", stapId],
-      queryFn: async () => (await api.get(`/master/silk-type-activity-products/${stapId}/options`)).data as StapOptions,
+    queries: acts.map((a) => ({
+      queryKey: ["stap-options", a.anyStapId],
+      queryFn: async () => (await api.get(`/master/silk-type-activity-products/${a.anyStapId}/options`)).data as StapOptions,
     })),
   });
-  const optionsByStap = useMemo(() => {
+  const optionsByActivity = useMemo(() => {
     const m: Record<string, StapOptions> = {};
-    stapIds.forEach((id, i) => { if (optionsQueries[i]?.data) m[id] = optionsQueries[i].data as StapOptions; });
+    for (const q of optionsQueries) {
+      const d = q?.data as StapOptions | undefined;
+      if (d?.activity_id) m[d.activity_id] = d;
+    }
     return m;
-  }, [stapIds, optionsQueries]);
+  }, [optionsQueries]);
 
   const { data: schemes = [] } = useQuery<Scheme[]>({ queryKey: ["schemes"], queryFn: async () => (await api.get("/schemes")).data });
   const { data: lossReasons = [] } = useQuery<LossReason[]>({ queryKey: ["loss-reasons"], queryFn: async () => (await api.get("/master/loss-reasons")).data });
@@ -93,39 +106,23 @@ export default function FarmerSubmitPage() {
     return m;
   }, [stockRows]);
 
-  function getEntry(stapId: string): ActivityState { return entries[stapId] || emptyActivity(); }
-  function updatePrimaryField(stapId: string, field: string, val: string) {
-    setEntries((prev) => ({ ...prev, [stapId]: { ...getEntry(stapId), primaryOutput: { ...getEntry(stapId).primaryOutput, [field]: val } } }));
+  function getEntry(activityId: string): ActivityState { return entries[activityId] || emptyActivity(); }
+  function updateOutput(activityId: string, stapId: string, field: string, val: string) {
+    const a = getEntry(activityId);
+    setEntries((prev) => ({ ...prev, [activityId]: { ...a, outputs: { ...a.outputs, [stapId]: { ...a.outputs[stapId], [field]: val } } } }));
   }
-  function updateByproduct(stapId: string, productId: string, field: string, val: string) {
-    const a = getEntry(stapId);
-    setEntries((prev) => ({ ...prev, [stapId]: { ...a, byproducts: { ...a.byproducts, [productId]: { ...a.byproducts[productId], [field]: val } } } }));
-  }
-  function updateInput(stapId: string, productId: string, field: string, val: string) {
-    const a = getEntry(stapId);
-    setEntries((prev) => ({ ...prev, [stapId]: { ...a, inputs: { ...a.inputs, [productId]: { ...a.inputs[productId], [field]: val } } } }));
-  }
-
-  function effectiveByproducts(state: ByproductRowState, options: StapOption[]): ByproductRowState {
-    const out: ByproductRowState = {};
-    for (const o of options) out[o.product_id] = state[o.product_id] || {};
-    return out;
+  function updateInput(activityId: string, productId: string, field: string, val: string) {
+    const a = getEntry(activityId);
+    setEntries((prev) => ({ ...prev, [activityId]: { ...a, inputs: { ...a.inputs, [productId]: { ...a.inputs[productId], [field]: val } } } }));
   }
 
   const submit = async () => {
     try {
       const entriesArr: Record<string, unknown>[] = [];
-      for (const [stapId, v] of Object.entries(entries)) {
-        const byproducts = Object.entries(v.byproducts)
-          .map(([pid, bv]) => ({
-            product_id: pid, quantity: parseFloat(bv.actual || "0") || 0,
-            planned_quantity: parseFloat(bv.planned || "0") || 0,
-            next_month_plan: parseFloat(bv.next_plan || "0") || 0, stock_balance: parseFloat(bv.stock || "0") || 0,
-            sold_quantity: parseFloat(bv.sold_qty || "0") || 0, sold_rate: parseFloat(bv.sold_rate || "0") || 0,
-            loss_reason_id: bv.loss_reason_id || null,
-          }))
-          .filter((e) => e.quantity > 0);
-        const inputOpts = optionsByStap[stapId]?.inputs || [];
+      for (const [activityId, v] of Object.entries(entries)) {
+        const opts = optionsByActivity[activityId];
+        const inputOpts = opts?.inputs || [];
+        // The activity's inputs, captured once -- not repeated per output.
         const inputs = Object.entries(v.inputs)
           .map(([pid, iv]) => {
             const opt = inputOpts.find((o) => o.product_id === pid);
@@ -135,12 +132,18 @@ export default function FarmerSubmitPage() {
             return { product_id: pid, quantity: parseFloat(iv.quantity || "0") || 0, source_type_id: sourceTypeId, scheme_id: selected?.requires_scheme ? (iv.scheme_id || null) : null };
           })
           .filter((e) => e.quantity > 0);
-        const p = v.primaryOutput;
-        const touched = p.planned || p.actual || p.next_plan || p.stock || p.sold_qty || p.sold_rate || p.loss_reason_id || byproducts.length || inputs.length;
-        if (!touched) continue;
-        entriesArr.push({
-          stap_id: stapId, planned: p.planned, actual: p.actual, next_plan: p.next_plan, stock: p.stock,
-          sold_qty: p.sold_qty, sold_rate: p.sold_rate, loss_reason_id: p.loss_reason_id || null, byproducts, inputs,
+        const touchedOutputs = Object.entries(v.outputs).filter(([, o]) =>
+          o.planned || o.actual || o.next_plan || o.stock || o.sold_qty || o.sold_rate || o.loss_reason_id);
+        // Inputs consumed with nothing harvested yet still count.
+        const rows = touchedOutputs.length > 0
+          ? touchedOutputs
+          : (inputs.length > 0 && opts?.outputs.length ? [[opts.outputs[0].stap_id, {}] as [string, typeof v.outputs[string]]] : []);
+        rows.forEach(([stapId, o], idx) => {
+          entriesArr.push({
+            stap_id: stapId, planned: o.planned, actual: o.actual, next_plan: o.next_plan, stock: o.stock,
+            sold_qty: o.sold_qty, sold_rate: o.sold_rate, loss_reason_id: o.loss_reason_id || null,
+            byproducts: [], inputs: idx === 0 ? inputs : [],
+          });
         });
       }
       if (isCorrection) {
@@ -183,16 +186,16 @@ export default function FarmerSubmitPage() {
           <input type="month" className="input mt-1 w-48" value={month} onChange={(e) => setMonth(e.target.value)} disabled={isCorrection} />
         </div>
 
-        {stapIds.length === 0 ? (
-          <p className="text-sm" style={{ color: "var(--text-muted)" }}>You have no assigned activities to report against yet — contact your District Admin.</p>
+        {acts.length === 0 ? (
+          <p className="text-sm" style={{ color: "var(--text-muted)" }}>You have no assigned activities to report against yet.</p>
         ) : (
-          stapIds.map((stapId, idx) => {
-            const opts = optionsByStap[stapId];
-            const activity = getEntry(stapId);
+          acts.map((act, idx) => {
+            const opts = optionsByActivity[act.activity_id];
+            const state = getEntry(act.activity_id);
             return (
-              <div key={stapId} className={idx > 0 ? "border-t pt-3 mt-3" : ""} style={{ borderColor: "var(--border)" }}>
+              <div key={act.activity_id} className={idx > 0 ? "border-t pt-3 mt-3" : ""} style={{ borderColor: "var(--border)" }}>
                 <div className="flex items-center gap-2 mb-2">
-                  <span className="font-semibold text-sm">{opts?.primary?.product_name || "Loading activity…"}</span>
+                  <span className="font-semibold text-sm">{act.activity_name}</span>
                 </div>
                 {!opts ? (
                   <p className="text-sm" style={{ color: "var(--text-muted)" }}>Loading options…</p>
@@ -202,11 +205,14 @@ export default function FarmerSubmitPage() {
                       <>
                         <div className="label-tag mb-1">Inputs</div>
                         <InputsTable
-                          options={opts.inputs} schemes={schemes} value={activity.inputs}
-                          onChange={(productId, field, val) => updateInput(stapId, productId, field, val)}
+                          options={opts.inputs} schemes={schemes} value={state.inputs}
+                          onChange={(productId, field, val) => updateInput(act.activity_id, productId, field, val)}
                           getAutoFillQty={(producingStapId, productId) => {
                             const stock = stockByProduct[productId] || 0;
-                            const cycleOutput = producingStapId ? parseFloat(getEntry(producingStapId).primaryOutput.actual || "0") || 0 : 0;
+                            const producingActivity = producingStapId ? activityOfStap[producingStapId] : undefined;
+                            const cycleOutput = producingActivity && producingStapId
+                              ? parseFloat(getEntry(producingActivity).outputs[producingStapId]?.actual || "0") || 0
+                              : 0;
                             const total = stock + cycleOutput;
                             return total > 0 ? total : undefined;
                           }}
@@ -215,11 +221,9 @@ export default function FarmerSubmitPage() {
                     )}
                     <div className="label-tag mt-3 mb-1">Outputs</div>
                     <OutputsTable
-                      primary={opts.primary} primaryValue={activity.primaryOutput}
-                      onPrimaryChange={(field, val) => updatePrimaryField(stapId, field, val)}
-                      byproductOptions={opts.byproducts}
-                      byproductValue={effectiveByproducts(activity.byproducts, opts.byproducts)}
-                      onByproductChange={(productId, field, val) => updateByproduct(stapId, productId, field, val)}
+                      outputs={opts.outputs}
+                      value={state.outputs}
+                      onChange={(stapId, field, val) => updateOutput(act.activity_id, stapId, field, val)}
                       lossReasons={lossReasons}
                     />
                   </>
@@ -230,7 +234,7 @@ export default function FarmerSubmitPage() {
         )}
 
         <div className="flex justify-end mt-6">
-          <button data-testid="farmer-submit" className="btn-primary inline-flex items-center gap-2" onClick={submit} disabled={stapIds.length === 0}>
+          <button data-testid="farmer-submit" className="btn-primary inline-flex items-center gap-2" onClick={submit} disabled={acts.length === 0}>
             {isCorrection ? "Submit resubmission for review" : "Submit"}<CheckCircle size={14} weight="bold" />
           </button>
         </div>

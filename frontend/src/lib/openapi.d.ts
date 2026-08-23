@@ -1257,6 +1257,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/farmers/transfer-lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Transfer Lookup
+         * @description Find a farmer anywhere in the state by Aadhaar, so a receiving District Admin can pull
+         *     them across. Reuses the blind index already used for duplicate detection.
+         *
+         *     Returns the minimum needed to confirm it is the right person — name, code, current
+         *     district, status — and nothing else. A farmer who is still active cannot be pulled: their
+         *     current District Admin has to deactivate them first, which is what keeps a transfer
+         *     deliberate at both ends rather than something one side can do unilaterally.
+         */
+        get: operations["transfer_lookup_api_farmers_transfer_lookup_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/farmers/{farmer_id}": {
         parameters: {
             query?: never;
@@ -1275,6 +1301,23 @@ export interface paths {
         patch: operations["update_farmer_api_farmers__farmer_id__patch"];
         trace?: never;
     };
+    "/api/farmers/{farmer_id}/deactivation-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Check Deactivation */
+        get: operations["check_deactivation_api_farmers__farmer_id__deactivation_check_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/farmers/{farmer_id}/active": {
         parameters: {
             query?: never;
@@ -1290,6 +1333,30 @@ export interface paths {
         head?: never;
         /** Toggle Farmer */
         patch: operations["toggle_farmer_api_farmers__farmer_id__active_patch"];
+        trace?: never;
+    };
+    "/api/farmers/{farmer_id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Transfer Farmer
+         * @description Pull a deactivated farmer into a circle in the caller's own district, and reactivate.
+         *
+         *     `farmer_code` is deliberately untouched — it identifies the person for the life of their
+         *     record, so their history, land and assets follow them rather than being re-keyed. Past
+         *     production keeps the district it was submitted under, which is correct for reporting.
+         */
+        post: operations["transfer_farmer_api_farmers__farmer_id__transfer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/farmers/{farmer_id}/reset-password": {
@@ -2343,6 +2410,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/reports/family-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Family Summary
+         * @description How many families are enrolled, grouped by head of family. No period params at all
+         *     means all-time (cumulative).
+         */
+        get: operations["family_summary_api_reports_family_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reports/export": {
         parameters: {
             query?: never;
@@ -3277,6 +3365,18 @@ export interface components {
              * @default 0
              */
             family_member_female: number;
+            /** Head Name */
+            head_name: string;
+            /** Head Relation */
+            head_relation: string;
+            /** Head Aadhaar No */
+            head_aadhaar_no?: string | null;
+            /** Individual Income Annual */
+            individual_income_annual?: number | null;
+            /** Household Income Annual */
+            household_income_annual?: number | null;
+            /** Income Proof Path */
+            income_proof_path?: string | null;
             /** District Id */
             district_id: string;
             /** Seri Circle Id */
@@ -3347,6 +3447,11 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        /** FarmerTransferIn */
+        FarmerTransferIn: {
+            /** Seri Circle Id */
+            seri_circle_id: string;
+        };
         /** FarmerUpdateIn */
         FarmerUpdateIn: {
             /** First Name */
@@ -3383,6 +3488,18 @@ export interface components {
             family_member_male?: number | null;
             /** Family Member Female */
             family_member_female?: number | null;
+            /** Head Name */
+            head_name?: string | null;
+            /** Head Relation */
+            head_relation?: string | null;
+            /** Head Aadhaar No */
+            head_aadhaar_no?: string | null;
+            /** Individual Income Annual */
+            individual_income_annual?: number | null;
+            /** Household Income Annual */
+            household_income_annual?: number | null;
+            /** Income Proof Path */
+            income_proof_path?: string | null;
             /** Seri Circle Id */
             seri_circle_id?: string | null;
             /** Village Name */
@@ -7575,6 +7692,37 @@ export interface operations {
             };
         };
     };
+    transfer_lookup_api_farmers_transfer_lookup_get: {
+        parameters: {
+            query: {
+                aadhaar: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_farmer_api_farmers__farmer_id__get: {
         parameters: {
             query?: never;
@@ -7641,6 +7789,37 @@ export interface operations {
             };
         };
     };
+    check_deactivation_api_farmers__farmer_id__deactivation_check_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                farmer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     toggle_farmer_api_farmers__farmer_id__active_patch: {
         parameters: {
             query?: never;
@@ -7653,6 +7832,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ActiveToggleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    transfer_farmer_api_farmers__farmer_id__transfer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                farmer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FarmerTransferIn"];
             };
         };
         responses: {
@@ -9969,6 +10183,40 @@ export interface operations {
         };
     };
     activity_onboarding_api_reports_activity_onboarding_get: {
+        parameters: {
+            query?: {
+                district_id?: string | null;
+                month?: string | null;
+                from_date?: string | null;
+                to_date?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    family_summary_api_reports_family_summary_get: {
         parameters: {
             query?: {
                 district_id?: string | null;

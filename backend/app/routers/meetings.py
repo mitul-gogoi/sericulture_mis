@@ -51,7 +51,12 @@ def _create_byproducts(db: Session, parent: Yield_, entries: list[dict]) -> list
             continue
         planned = float(e.get("planned_quantity", 0) or 0)
         loss_reason_id = e.get("loss_reason_id") or None
-        if planned > 0 and qty < planned * 0.5 and not loss_reason_id:
+        # Same blank-is-not-zero rule as the main output path below. This branch is currently
+        # unreachable -- no product is flagged is_byproduct and the form no longer sends a
+        # `byproducts` array at all -- but it is kept consistent so reviving it cannot
+        # resurrect the bug where a blank figure failed the whole submission.
+        qty_reported = e.get("quantity") not in (None, "")
+        if planned > 0 and qty_reported and qty < planned * 0.5 and not loss_reason_id:
             raise HTTPException(400, f"Loss reason required for byproduct {product.id} on farmer {parent.farmer_id}")
         sold_qty = float(e.get("sold_quantity", 0) or 0)
         sold_rate = float(e.get("sold_rate", 0) or 0)
@@ -136,6 +141,19 @@ def _apply_yield_entries(db: Session, entries: list[dict], *, yield_month: str, 
     farmers = {f.id: f for f in db.query(Farmer).filter(Farmer.id.in_(farmer_ids or [""])).all()}
     staps = {s.id: s for s in db.query(SilkTypeActivityProduct).filter(SilkTypeActivityProduct.id.in_(stap_ids or [""])).all()}
 
+    # A farmer's stored stap_ids are a snapshot from registration, so they are checked at the
+    # ACTIVITY level, not by exact STAP id. If a State Admin later adds an output to an
+    # activity, every farmer already doing it must be able to record the new product without
+    # being re-registered -- an exact-id match would reject them, since their stored ids
+    # predate it. Registered for the activity means registered for whatever it now produces.
+    held_stap_ids = {sid for f in farmers.values() for sid in (f.stap_ids or [])}
+    activity_by_stap = {s.id: s.activity_id for s in db.query(SilkTypeActivityProduct).filter(
+        SilkTypeActivityProduct.id.in_((held_stap_ids | stap_ids) or [""])).all()}
+    farmer_activities = {
+        f.id: {a for sid in (f.stap_ids or []) if (a := activity_by_stap.get(sid))}
+        for f in farmers.values()
+    }
+
     created: list[Yield_] = []
     for e in entries:
         farmer = farmers.get(e["farmer_id"])
@@ -152,17 +170,32 @@ def _apply_yield_entries(db: Session, entries: list[dict], *, yield_month: str, 
             raise HTTPException(
                 400, f"{farmer.first_name} {farmer.last_name} is deactivated — no production or "
                      f"stock can be recorded for them.")
-        if e["stap_id"] not in (farmer.stap_ids or []):
+        if stap.activity_id not in farmer_activities.get(farmer.id, set()):
             db.rollback()
-            raise HTTPException(400, f"Activity {e['stap_id']} is not assigned to farmer {farmer.id}")
+            activity_name = db.query(Activity.activity_name).filter(
+                Activity.id == stap.activity_id).scalar() or "that activity"
+            raise HTTPException(
+                400, f"{farmer.first_name} {farmer.last_name} is not registered for "
+                     f"{activity_name}.")
         sold_qty = float(e.get("sold_qty", 0) or 0)
         sold_rate = float(e.get("sold_rate", 0) or 0)
-        actual = float(e.get("actual", 0) or 0)
+        # Blank means "not reported yet"; 0 means "reported as nothing". Only the second
+        # should be questioned. Planned is auto-prefilled from last month's Next Month Plan,
+        # so treating blank as 0 made the prefill alone fail the whole meeting for any farmer
+        # whose figure simply was not to hand.
+        actual_raw = e.get("actual")
+        actual_reported = actual_raw not in (None, "")
+        actual = float(actual_raw or 0)
         planned = float(e.get("planned", 0) or 0)
         loss_reason_id = e.get("loss_reason_id") or None
-        if planned > 0 and actual < planned * 0.5 and not loss_reason_id:
+        if planned > 0 and actual_reported and actual < planned * 0.5 and not loss_reason_id:
             db.rollback()
-            raise HTTPException(400, f"Loss reason required for farmer {farmer.id}")
+            product_name = db.query(Product.product_name).filter(
+                Product.id == stap.product_id).scalar() or "this product"
+            raise HTTPException(
+                400, f"{farmer.first_name} {farmer.last_name} produced {actual:g} of "
+                     f"{product_name} against a plan of {planned:g}. Please give a loss reason, "
+                     f"or leave Qty Produced blank if the figure is not known yet.")
         row = Yield_(
             fig_id=fig_id, farmer_id=farmer.id, stap_id=stap.id,
             activity_id=stap.activity_id, product_id=stap.product_id,
@@ -343,7 +376,8 @@ def _serialize_meeting_detail(db: Session, meeting: Meeting) -> dict:
     entries = [
         {
             "farmer_id": y.farmer_id, "farmer_name": _farmer_name(y.farmer_id),
-            "stap_id": y.stap_id, "activity_name": activities.get(y.activity_id, "—"),
+            "stap_id": y.stap_id, "activity_id": y.activity_id,
+            "activity_name": activities.get(y.activity_id, "—"),
             "is_primary_stage": y.is_primary_stage,
             "output": {
                 "product_name": products.get(y.product_id, "—"),

@@ -157,7 +157,10 @@ export interface MeetingDetailInput {
   scheme_id?: string | null; scheme_name?: string | null;
 }
 export interface MeetingDetailEntry {
-  farmer_id: string; farmer_name: string; stap_id: string; activity_name: string;
+  farmer_id: string; farmer_name: string; stap_id: string;
+  /** Present since the submission form became activity-based; older payloads may omit it,
+   *  so groupByActivity() falls back to the name. */
+  activity_id?: string; activity_name: string;
   is_primary_stage: boolean; output: MeetingDetailOutput;
   byproducts: MeetingDetailByproduct[]; inputs: MeetingDetailInput[];
 }
@@ -235,9 +238,15 @@ export interface StapInputOption extends StapOption {
   producing_stap_id?: string | null;
   allowed_source_types: InputSourceType[];
 }
+/** One output of an activity. Carries its own stap_id because that is what a submission
+ *  entry is keyed on -- one Yield_ row per output. */
+export interface StapOutputOption extends StapOption { stap_id: string }
+/** Everything one ACTIVITY consumes and produces. Fetched once per activity, not once per
+ *  product: the endpoint was always activity-scoped, and the form now matches it. */
 export interface StapOptions {
-  primary: StapOption | null;
-  byproducts: StapOption[];
+  activity_id: string;
+  activity_name: string;
+  outputs: StapOutputOption[];
   inputs: StapInputOption[];
 }
 
