@@ -98,7 +98,7 @@ def main() -> None:
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     dump = BACKUP_DIR / f"prod_{stamp}.dump"
 
-    print("\n1/3  Dumping production (read-only; safe to run while it is in use)")
+    print("\n1/4  Dumping production (read-only; safe to run while it is in use)")
     print("     you will be prompted for the production password")
     run([
         "docker", "run", "--rm", "-it",
@@ -110,13 +110,13 @@ def main() -> None:
         fail("the dump is empty — is the VPN connected and 192.168.18.194 reachable?")
     print(f"     {dump.stat().st_size // 1024} KB -> {dump}")
 
-    print("\n2/3  Recreating the local database")
+    print("\n2/4  Recreating the local database")
     env = {"PGPASSWORD": password} if password else {}
     admin = f"postgresql://{user}@{host}:{port}/postgres"
     for sql in (f'DROP DATABASE IF EXISTS "{db}"', f'CREATE DATABASE "{db}"'):
         run(["psql", admin, "-v", "ON_ERROR_STOP=1", "-c", sql], env={**dict(**env)} or None)
 
-    print("\n3/3  Restoring into the local database")
+    print("\n3/4  Restoring into the local database")
     # PostGIS must live in `public` to match production — the same ordering issue that
     # broke the first Supabase restore (see HOW_TO_DEMO.md).
     run(["psql", f"postgresql://{user}@{host}:{port}/{db}", "-v", "ON_ERROR_STOP=1",
@@ -131,9 +131,52 @@ def main() -> None:
         dump.unlink(missing_ok=True)
         print(f"\n     removed {dump.name} (pass --keep-dump to retain it)")
 
-    print("\nDone. Local now mirrors production.")
-    print("Reminder: your local .env must use the SAME AADHAAR_SECRET_KEY as production,")
-    print("or every synced Aadhaar is unreadable and duplicate detection silently fails.\n")
+    verify()
+
+
+def verify() -> None:
+    """Prove the copy is usable, rather than printing a reminder and hoping.
+
+    The Aadhaar check is the one that matters. A key mismatch is completely silent — the
+    restore succeeds, the row counts look right, and the data is simply wrong: ciphertext
+    will not decrypt and every hash you compute locally disagrees with the stored one, so
+    duplicate detection and family grouping quietly stop working. It cost an hour of
+    debugging once; it is two queries to rule out.
+    """
+    from sqlalchemy import text  # noqa: E402
+    from app.core.db import SessionLocal  # noqa: E402
+    from app.core.aadhaar import aadhaar_decrypt, aadhaar_hash  # noqa: E402
+
+    print("\n4/4  Verifying the copy")
+    db = SessionLocal()
+    try:
+        counts = {t: db.execute(text(f"SELECT count(*) FROM {t}")).scalar()
+                  for t in ("farmers", "figs", "fig_members", "users", "districts",
+                            "sericulture_circles")}
+        print("     " + "  ".join(f"{k}={v}" for k, v in counts.items()))
+
+        row = db.execute(text(
+            "SELECT aadhaar_enc, aadhaar_hash FROM farmers "
+            "WHERE aadhaar_enc IS NOT NULL LIMIT 1")).first()
+        if not row:
+            print("     no encrypted Aadhaar on record — key check skipped")
+        else:
+            try:
+                digits = aadhaar_decrypt(row[0])
+            except Exception:
+                fail("AADHAAR_SECRET_KEY MISMATCH — production Aadhaar will not decrypt "
+                     "locally.\n       Copy production's key into backend/.env before using "
+                     "this data, or\n       everything you compute locally will be wrong in "
+                     "a way nothing reports.")
+            if aadhaar_hash(digits) != row[1]:
+                fail("AADHAAR_SECRET_KEY MISMATCH — the ciphertext decrypts but the blind "
+                     "index does not\n       match, so duplicate detection would silently "
+                     "fail. Align the key first.")
+            print("     Aadhaar key matches production (decrypts, and hash agrees)")
+    finally:
+        db.close()
+
+    print("\nDone. Local mirrors production and the copy is usable.\n")
 
 
 if __name__ == "__main__":
