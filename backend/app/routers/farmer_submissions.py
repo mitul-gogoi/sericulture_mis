@@ -18,7 +18,9 @@ from app.services.meeting_reports import (
 )
 from app.services.stock import reverse_stock_for_yield, reverse_stock_for_byproduct
 from app.services.notifications import create_notification
-from app.routers.meetings import _apply_yield_entries, _validate_entries_readonly
+from app.routers.meetings import (
+    _apply_yield_entries, _validate_entries_readonly, resolve_entered_by,
+)
 from app.core.scope import active_district
 
 router = APIRouter(prefix="/farmer-submissions", tags=["farmer_submissions"])
@@ -109,8 +111,12 @@ def accept_farmer_correction(correction_id: str, user: User = Depends(require_ro
     db.query(ByproductEntry).filter(ByproductEntry.parent_yield_id.in_(old_yield_ids or [""])).delete(synchronize_session=False)
     db.query(Yield_).filter(Yield_.farmer_submission_id == submission.id).delete(synchronize_session=False)
 
+    # Attribute to the farmer who proposed the correction, not the District Admin
+    # approving it -- the approver is recorded on correction.reviewed_by_user_id below.
+    entered_by, entered_role = resolve_entered_by(db, correction.submitted_by_user_id)
     _apply_yield_entries(db, payload_entries, yield_month=submission.submission_month,
-                         fig_id=None, farmer_submission_id=submission.id)
+                         fig_id=None, farmer_submission_id=submission.id,
+                         entered_by_user_id=entered_by, entered_by_role=entered_role)
 
     correction.status = "ACCEPTED"
     correction.reviewed_by_user_id = user.id

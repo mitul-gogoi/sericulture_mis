@@ -1,6 +1,7 @@
 """Scheme, allocation, and beneficiary request DTOs."""
 from typing import List, Optional
 from datetime import date
+from decimal import Decimal
 from pydantic import BaseModel, Field
 
 __all__ = [
@@ -15,7 +16,7 @@ class SchemeIn(BaseModel):
     silk_type_id: Optional[str] = None
     activity_ids: List[str] = Field(default_factory=list)
     eligible_farmer_type: Optional[str] = "All"
-    total_budget_rs: float = 0
+    total_budget_rs: Decimal = Decimal("0")
     disbursement_type: str = "DBT"
     support_type: str = Field(default="Cash", pattern="^(Cash|Kind|Training)$")
     start_date: Optional[date] = None
@@ -40,7 +41,7 @@ class SchemeUpdateIn(BaseModel):
     silk_type_id: Optional[str] = None
     activity_ids: Optional[List[str]] = None
     eligible_farmer_type: Optional[str] = None
-    total_budget_rs: Optional[float] = None
+    total_budget_rs: Optional[Decimal] = None
     disbursement_type: Optional[str] = None
     support_type: Optional[str] = Field(default=None, pattern="^(Cash|Kind|Training)$")
     start_date: Optional[date] = None
@@ -61,7 +62,7 @@ class SchemeUpdateIn(BaseModel):
 class AllocationIn(BaseModel):
     scheme_id: str
     district_id: str
-    allocated_amount_rs: float
+    allocated_amount_rs: Decimal
 
 
 class BeneficiaryIn(BaseModel):
@@ -69,7 +70,7 @@ class BeneficiaryIn(BaseModel):
     beneficiary_type: str = Field(default="FARMER", pattern="^(FARMER|FIG)$")
     farmer_id: Optional[str] = None
     fig_id: Optional[str] = None
-    benefit_amount: float = 0
+    benefit_amount: Decimal = Decimal("0")
     benefit_material: Optional[str] = ""
     disbursement_date: Optional[date] = None
     remarks: Optional[str] = ""
@@ -80,7 +81,7 @@ class BeneficiaryBulkItemIn(BaseModel):
     beneficiary_type: str = Field(pattern="^(FARMER|FIG)$")
     farmer_id: Optional[str] = None
     fig_id: Optional[str] = None
-    benefit_amount: float = 0
+    benefit_amount: Decimal = Decimal("0")
     benefit_material: Optional[str] = ""
     disbursement_date: Optional[date] = None
     remarks: Optional[str] = ""

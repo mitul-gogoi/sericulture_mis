@@ -1,6 +1,7 @@
 """Farmer request DTOs."""
 from typing import List, Optional
 from datetime import date
+from decimal import Decimal
 from pydantic import BaseModel, Field
 from .lands import LandDetailIn
 from .assets import AssetDetailIn
@@ -38,8 +39,8 @@ class FarmerIn(BaseModel):
     head_name: str
     head_relation: str
     head_aadhaar_no: Optional[str] = None
-    individual_income_annual: Optional[float] = None
-    household_income_annual: Optional[float] = None
+    individual_income_annual: Optional[Decimal] = None
+    household_income_annual: Optional[Decimal] = None
     income_proof_path: Optional[str] = None
     district_id: str
     seri_circle_id: str
@@ -82,8 +83,8 @@ class FarmerUpdateIn(BaseModel):
     head_name: Optional[str] = None
     head_relation: Optional[str] = None
     head_aadhaar_no: Optional[str] = None
-    individual_income_annual: Optional[float] = None
-    household_income_annual: Optional[float] = None
+    individual_income_annual: Optional[Decimal] = None
+    household_income_annual: Optional[Decimal] = None
     income_proof_path: Optional[str] = None
     seri_circle_id: Optional[str] = None
     village_name: Optional[str] = None

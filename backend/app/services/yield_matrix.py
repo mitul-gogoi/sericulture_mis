@@ -22,6 +22,7 @@ from app.models import (
     YieldInputEntry, Stock, Product, ConversionStandard, InputSourceType, LossReason,
     Meeting, Attendance,
 )
+from app.core.money import ZERO, money_div, to_money
 
 LEVELS = ("state", "district", "sericulture_circle", "fig", "farmer", "meeting")
 
@@ -227,8 +228,11 @@ def matrix_input(db: Session, level: str, entity_ids: list[str], months: Optiona
 
 
 def _new_output_cell() -> dict:
+    # earning is money and accumulates as Decimal; everything else here is a quantity
+    # and stays float. Mixing the two raises TypeError rather than silently rounding,
+    # which is the point -- see app/core/money.py.
     return {"planned": 0.0, "actual": 0.0, "next_month_plan": 0.0, "sold_quantity": 0.0,
-            "earning": 0.0, "loss_reason_ids": set(), "stock_balance": 0.0}
+            "earning": ZERO, "loss_reason_ids": set(), "stock_balance": 0.0}
 
 
 def matrix_output(db: Session, level: str, entity_ids: list[str], months: Optional[list[str]],
@@ -268,7 +272,7 @@ def matrix_output(db: Session, level: str, entity_ids: list[str], months: Option
         cell["actual"] += float(actual or 0)
         cell["next_month_plan"] += float(next_plan or 0)
         cell["sold_quantity"] += float(sold_qty or 0)
-        cell["earning"] += float(earning or 0)
+        cell["earning"] += to_money(earning)
         cell["stock_balance"] = float(stock_balance or 0)
         if loss_reason_id:
             cell["loss_reason_ids"].add(loss_reason_id)
@@ -290,7 +294,7 @@ def matrix_output(db: Session, level: str, entity_ids: list[str], months: Option
         cell["actual"] += float(actual or 0)
         cell["next_month_plan"] += float(next_plan or 0)
         cell["sold_quantity"] += float(sold_qty or 0)
-        cell["earning"] += float(earning or 0)
+        cell["earning"] += to_money(earning)
         cell["stock_balance"] = float(stock_balance or 0)
         if loss_reason_id:
             cell["loss_reason_ids"].add(loss_reason_id)
@@ -502,7 +506,9 @@ def build_matrix(db: Session, level: str, entities: list[dict], months: Optional
                 "planned": cell["planned"], "actual": cell["actual"], "expected_ranges": expected,
                 "next_month_plan": cell["next_month_plan"], "sold_quantity": sold_qty,
                 "earning": cell["earning"],
-                "sold_rate": round(cell["earning"] / sold_qty, 2) if sold_qty else None,
+                # SUM(earning) / SUM(sold_quantity) -- correct at any aggregation width,
+                # and equal to the recorded rate when only one record contributes.
+                "sold_rate": money_div(cell["earning"], sold_qty),
                 "loss_reason_name": _loss_reason_name(cell["loss_reason_ids"]),
             }
         # "meeting" has no live Stock-table concept (see matrix_stock's bypass) — its Stock

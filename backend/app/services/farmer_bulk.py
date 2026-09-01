@@ -13,6 +13,7 @@ Two things here are deliberately stricter than the rest of the app:
     because it carries raw Aadhaar numbers.
 """
 import io
+from decimal import Decimal, InvalidOperation
 import re
 from datetime import date, datetime
 from typing import Any, Callable, Optional
@@ -20,6 +21,7 @@ from typing import Any, Callable, Optional
 from sqlalchemy.orm import Session
 
 from app.core.aadhaar import aadhaar_hash, normalize_aadhaar
+from app.core.money import to_money
 from app.models import (
     Activity, AssetType, Caste, District, EducationLevel, Farmer, Religion,
     Lac, SericultureCircle, SilkType, SilkTypeActivityProduct, User,
@@ -620,7 +622,7 @@ def _row_to_payload(cells: dict, vocab: dict, by_label: dict, by_id: dict,
             payload[col.key] = resolved
             continue
         if col.key in ("individual_income_annual", "household_income_annual"):
-            amount = _parse_float(raw)
+            amount = _parse_money(raw)
             if amount is None or amount < 0:
                 err.add(f"{col.header} must be a number (rupees), or left blank")
             else:
@@ -714,14 +716,19 @@ def _head_of_family(cells: dict, payload: dict, err: RowErrors) -> None:
         err.add(f"Head of Family (Aadhaar): {exc}")
 
 
-def _parse_float(value: Any) -> Optional[float]:
-    """Income cells: tolerate '48,000' and '48000.00', reject anything else."""
+def _parse_money(value: Any) -> Optional[Decimal]:
+    """Income cells: tolerate '48,000' and '48000.00', reject anything else.
+
+    Returns Decimal, not float -- the income columns are NUMERIC(14,2). Parsing the
+    cleaned text straight into Decimal keeps it exact; going via float first would
+    reintroduce the binary residue this is meant to avoid.
+    """
     text = _clean(value).replace(",", "")
     if not text:
         return None
     try:
-        return float(text)
-    except ValueError:
+        return to_money(Decimal(text))
+    except (InvalidOperation, ValueError):
         return None
 
 

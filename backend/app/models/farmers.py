@@ -1,5 +1,6 @@
 """Farmer model."""
 from datetime import datetime, date
+from decimal import Decimal
 from typing import Optional, List
 from sqlmodel import SQLModel, Field, Column, JSON
 from ._common import _uuid, _now
@@ -47,8 +48,8 @@ class Farmer(SQLModel, table=True):
     head_aadhaar_hash: Optional[str] = Field(default=None, max_length=64, index=True)
     # Optional. The proof follows the photo_path/passbook_path convention — a path into the
     # uploads volume, not a blob.
-    individual_income_annual: Optional[float] = None
-    household_income_annual: Optional[float] = None
+    individual_income_annual: Optional[Decimal] = Field(default=None, max_digits=14, decimal_places=2)
+    household_income_annual: Optional[Decimal] = Field(default=None, max_digits=14, decimal_places=2)
     income_proof_path: Optional[str] = Field(default=None, max_length=500)
     district_id: str = Field(foreign_key="districts.id", index=True)
     seri_circle_id: str = Field(foreign_key="sericulture_circles.id", index=True)

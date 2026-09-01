@@ -2934,7 +2934,7 @@ export interface components {
             /** District Id */
             district_id: string;
             /** Allocated Amount Rs */
-            allocated_amount_rs: number;
+            allocated_amount_rs: number | string;
         };
         /**
          * AssetDetailIn
@@ -3087,7 +3087,7 @@ export interface components {
              * Benefit Amount
              * @default 0
              */
-            benefit_amount: number;
+            benefit_amount: number | string;
             /**
              * Benefit Material
              * @default
@@ -3120,7 +3120,7 @@ export interface components {
              * Benefit Amount
              * @default 0
              */
-            benefit_amount: number;
+            benefit_amount: number | string;
             /**
              * Benefit Material
              * @default
@@ -3372,9 +3372,9 @@ export interface components {
             /** Head Aadhaar No */
             head_aadhaar_no?: string | null;
             /** Individual Income Annual */
-            individual_income_annual?: number | null;
+            individual_income_annual?: number | string | null;
             /** Household Income Annual */
-            household_income_annual?: number | null;
+            household_income_annual?: number | string | null;
             /** Income Proof Path */
             income_proof_path?: string | null;
             /** District Id */
@@ -3495,9 +3495,9 @@ export interface components {
             /** Head Aadhaar No */
             head_aadhaar_no?: string | null;
             /** Individual Income Annual */
-            individual_income_annual?: number | null;
+            individual_income_annual?: number | string | null;
             /** Household Income Annual */
-            household_income_annual?: number | null;
+            household_income_annual?: number | string | null;
             /** Income Proof Path */
             income_proof_path?: string | null;
             /** Seri Circle Id */
@@ -3936,7 +3936,7 @@ export interface components {
              * Total Budget Rs
              * @default 0
              */
-            total_budget_rs: number;
+            total_budget_rs: number | string;
             /**
              * Disbursement Type
              * @default DBT
@@ -3996,7 +3996,7 @@ export interface components {
             /** Eligible Farmer Type */
             eligible_farmer_type?: string | null;
             /** Total Budget Rs */
-            total_budget_rs?: number | null;
+            total_budget_rs?: number | string | null;
             /** Disbursement Type */
             disbursement_type?: string | null;
             /** Support Type */

@@ -1,5 +1,6 @@
 """Government schemes, district budget allocations, and beneficiary registrations."""
 from datetime import datetime, date
+from decimal import Decimal
 from typing import Optional, List
 from sqlmodel import SQLModel, Field, Column, JSON
 from sqlalchemy import UniqueConstraint, Text
@@ -16,7 +17,7 @@ class Scheme(SQLModel, table=True):
     silk_type_id: Optional[str] = Field(default=None, foreign_key="silk_types.id")
     activity_ids: List[str] = Field(default_factory=list, sa_column=Column(JSON))
     eligible_farmer_type: str = Field(default="All", max_length=50)
-    total_budget_rs: float = 0
+    total_budget_rs: Decimal = Field(default=Decimal("0.00"), max_digits=14, decimal_places=2)
     disbursement_type: str = Field(default="DBT", max_length=20)
     support_type: str = Field(default="Cash", max_length=20)  # Cash | Kind | Training
     start_date: Optional[date] = None
@@ -51,9 +52,12 @@ class Allocation(SQLModel, table=True):
     id: str = Field(default_factory=_uuid, primary_key=True)
     scheme_id: str = Field(foreign_key="schemes.id", index=True)
     district_id: str = Field(foreign_key="districts.id", index=True)
-    allocated_amount_rs: float = 0
-    utilised: float = 0
-    remaining: float = 0
+    # utilised and remaining are denormalised running totals, mutated by += / -= on every
+    # beneficiary registration and approval. Under float the invariant
+    # `utilised + remaining == allocated_amount_rs` drifts; NUMERIC keeps it exact.
+    allocated_amount_rs: Decimal = Field(default=Decimal("0.00"), max_digits=14, decimal_places=2)
+    utilised: Decimal = Field(default=Decimal("0.00"), max_digits=14, decimal_places=2)
+    remaining: Decimal = Field(default=Decimal("0.00"), max_digits=14, decimal_places=2)
     created_at: datetime = Field(default_factory=_now)
     __table_args__ = (UniqueConstraint("scheme_id", "district_id"),)
 
@@ -67,7 +71,7 @@ class Beneficiary(SQLModel, table=True):
     fig_id: Optional[str] = Field(default=None, foreign_key="figs.id", index=True)
     beneficiary_type: str = Field(default="FARMER", max_length=10)  # FARMER | FIG
     district_id: str = Field(foreign_key="districts.id", index=True)
-    benefit_amount: float = 0
+    benefit_amount: Decimal = Field(default=Decimal("0.00"), max_digits=14, decimal_places=2)
     benefit_material: Optional[str] = Field(default=None, max_length=200)
     disbursement_date: Optional[date] = None
     remarks: Optional[str] = Field(default=None, max_length=500)

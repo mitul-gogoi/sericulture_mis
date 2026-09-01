@@ -13,6 +13,7 @@ GET /schemes/beneficiaries would be swallowed by GET /schemes/{scheme_id} with
 scheme_id="beneficiaries".
 """
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -21,6 +22,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from app.core.db import get_session, commit_or_conflict
+from app.core.money import ZERO
 from app.core.deps import get_current_user, require_roles
 from app.models import Scheme, Allocation, Beneficiary, Farmer, Fig, User, AssetType, AssetInstance
 from app.schemas import (
@@ -82,8 +84,10 @@ def create_allocation(body: AllocationIn, user: User = Depends(require_roles("ST
     scheme = _scheme_or_404(db, body.scheme_id)
     warning = None
     if scheme.total_budget_rs:
+        # func.sum over a NUMERIC column returns Decimal; the fallback must match or the
+        # addition below mixes Decimal with int.
         already_allocated = db.query(func.sum(Allocation.allocated_amount_rs)).filter(
-            Allocation.scheme_id == body.scheme_id).scalar() or 0
+            Allocation.scheme_id == body.scheme_id).scalar() or ZERO
         total_after = already_allocated + body.allocated_amount_rs
         if total_after > scheme.total_budget_rs:
             over_by = total_after - scheme.total_budget_rs
@@ -110,7 +114,7 @@ def list_allocations(scheme_id: Optional[str] = None,
 
 # ---------- Beneficiaries (literal paths — must precede /{scheme_id}) ----------
 def _register_one(db: Session, scheme: Scheme, user: User, beneficiary_type: str,
-                  farmer_id: Optional[str], fig_id: Optional[str], benefit_amount: float,
+                  farmer_id: Optional[str], fig_id: Optional[str], benefit_amount: Decimal,
                   benefit_material: Optional[str], disbursement_date, remarks: Optional[str],
                   cooldown_override_reason: Optional[str]) -> Beneficiary:
     if beneficiary_type != scheme.beneficiary_kind:
@@ -140,7 +144,7 @@ def _register_one(db: Session, scheme: Scheme, user: User, beneficiary_type: str
                                         Allocation.district_id == district_id).first()
     if not alloc:
         raise HTTPException(400, "No budget allocation exists for this scheme in this district — allocate budget first")
-    if benefit_amount > (alloc.remaining or 0):
+    if benefit_amount > (alloc.remaining or ZERO):
         raise HTTPException(400, "Benefit amount exceeds the district's remaining allocation for this scheme")
 
     asset_type: Optional[AssetType] = None
@@ -173,8 +177,10 @@ def _register_one(db: Session, scheme: Scheme, user: User, beneficiary_type: str
     if is_training:
         return b
 
-    alloc.utilised = (alloc.utilised or 0) + benefit_amount
-    alloc.remaining = (alloc.remaining or 0) - benefit_amount
+    # utilised + remaining must always equal allocated_amount_rs. Exact only because
+    # these are NUMERIC/Decimal -- under float this slowly stopped adding up.
+    alloc.utilised = (alloc.utilised or ZERO) + benefit_amount
+    alloc.remaining = (alloc.remaining or ZERO) - benefit_amount
 
     if asset_type:
         try:
@@ -200,10 +206,10 @@ def _finalize_beneficiary_approval(db: Session, beneficiary: Beneficiary, scheme
                                         Allocation.district_id == beneficiary.district_id).first()
     if not alloc:
         raise HTTPException(400, "No budget allocation exists for this scheme in this district — allocate budget first")
-    if beneficiary.benefit_amount > (alloc.remaining or 0):
+    if beneficiary.benefit_amount > (alloc.remaining or ZERO):
         raise HTTPException(400, "Benefit amount exceeds the district's remaining allocation for this scheme")
-    alloc.utilised = (alloc.utilised or 0) + beneficiary.benefit_amount
-    alloc.remaining = (alloc.remaining or 0) - beneficiary.benefit_amount
+    alloc.utilised = (alloc.utilised or ZERO) + beneficiary.benefit_amount
+    alloc.remaining = (alloc.remaining or ZERO) - beneficiary.benefit_amount
 
     if scheme.grants_asset_type_id:
         asset_type = db.query(AssetType).filter(AssetType.id == scheme.grants_asset_type_id).first()

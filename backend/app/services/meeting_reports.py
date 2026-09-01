@@ -7,6 +7,7 @@ from app.models import (
     Yield_, ByproductEntry, YieldInputEntry, Activity, Product, LossReason, InputSourceType, Scheme,
     SilkTypeActivityProduct,
 )
+from app.core.money import money_mul, to_money
 
 
 def submission_status_rows(db: Session, role: str, district_id: str | None, month: str) -> list[dict]:
@@ -266,14 +267,15 @@ def serialize_farmer_correction_preview(db: Session, submission: FarmerSubmissio
     for e in entries_raw:
         stap = staps.get(e["stap_id"])
         sold_qty = float(e.get("sold_qty", 0) or 0)
-        sold_rate = float(e.get("sold_rate", 0) or 0)
+        sold_rate = to_money(e.get("sold_rate"))
         entries.append({
             "stap_id": e["stap_id"], "activity_name": activities.get(stap.activity_id, "—") if stap else "—",
             "output": {
                 "product_name": products.get(stap.product_id, "—") if stap else "—",
                 "planned_yield": float(e.get("planned", 0) or 0), "actual_yield": float(e.get("actual", 0) or 0),
                 "next_month_plan": float(e.get("next_plan", 0) or 0), "stock_balance": float(e.get("stock", 0) or 0),
-                "sold_quantity": sold_qty, "sold_rate": sold_rate, "earning": sold_qty * sold_rate,
+                "sold_quantity": sold_qty, "sold_rate": sold_rate,
+                "earning": money_mul(sold_qty, sold_rate),
                 "loss_reason_id": e.get("loss_reason_id"), "loss_reason_name": loss_reasons.get(e.get("loss_reason_id")),
             },
             "byproducts": [], "inputs": [],

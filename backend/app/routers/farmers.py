@@ -462,7 +462,8 @@ def create_own_submission(body: FarmerSubmissionIn, user: User = Depends(require
 
     entries = [{**e, "farmer_id": user.farmer_id} for e in body.entries]
     created = _apply_yield_entries(db, entries, yield_month=body.submission_month,
-                                   fig_id=None, farmer_submission_id=submission.id)
+                                   fig_id=None, farmer_submission_id=submission.id,
+                                   entered_by_user_id=user.id, entered_by_role=user.role)
     try:
         db.commit()
     except IntegrityError:

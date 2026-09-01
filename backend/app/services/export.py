@@ -1,6 +1,7 @@
 """Excel/PDF export for tabular reports. Numbers only, no charts — matches how these
 reports are presented on screen (Dashboard/Analytics carry the charts, Reports don't)."""
 import io
+from decimal import Decimal
 from typing import Optional
 
 
@@ -19,7 +20,11 @@ def rows_to_xlsx(title: str, headers: list[str], rows: list[list], generated_at:
     for cell in ws[header_row_idx]:
         cell.font = Font(bold=True)
     for row in rows:
-        ws.append(row)
+        # openpyxl has no Decimal cell type -- a Decimal raises on write. Money is
+        # converted to float here, at the very edge, purely so Excel receives a NUMERIC
+        # cell rather than text. Every value has already been computed exactly; nothing
+        # downstream of this point does arithmetic.
+        ws.append([float(c) if isinstance(c, Decimal) else c for c in row])
     for col in ws.columns:
         width = max((len(str(c.value)) for c in col if c.value is not None), default=10)
         ws.column_dimensions[col[0].column_letter].width = min(width + 2, 40)

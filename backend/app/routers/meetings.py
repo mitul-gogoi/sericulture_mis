@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from app.core.db import get_session
 from app.core.deps import get_current_user, require_roles
+from app.core.money import money_mul, to_money
 from app.services.fiscal import fy_to_months
 from app.services.stock import (
     upsert_stock_for_yield, upsert_stock_for_byproduct,
@@ -59,7 +60,7 @@ def _create_byproducts(db: Session, parent: Yield_, entries: list[dict]) -> list
         if planned > 0 and qty_reported and qty < planned * 0.5 and not loss_reason_id:
             raise HTTPException(400, f"Loss reason required for byproduct {product.id} on farmer {parent.farmer_id}")
         sold_qty = float(e.get("sold_quantity", 0) or 0)
-        sold_rate = float(e.get("sold_rate", 0) or 0)
+        sold_rate = to_money(e.get("sold_rate"))
         row = ByproductEntry(
             parent_yield_id=parent.id, farmer_id=parent.farmer_id, fig_id=parent.fig_id,
             district_id=parent.district_id, seri_circle_id=parent.seri_circle_id,
@@ -67,7 +68,8 @@ def _create_byproducts(db: Session, parent: Yield_, entries: list[dict]) -> list
             quantity=qty, planned_quantity=planned,
             next_month_plan=float(e.get("next_month_plan", 0) or 0),
             stock_balance=float(e.get("stock_balance", 0) or 0),
-            sold_quantity=sold_qty, sold_rate=sold_rate, earning=sold_qty * sold_rate,
+            sold_quantity=sold_qty, sold_rate=sold_rate,
+            earning=money_mul(sold_qty, sold_rate),
             loss_reason_id=loss_reason_id, remarks=e.get("remarks", "") or "",
         )
         db.add(row)
@@ -130,12 +132,20 @@ def _create_inputs(db: Session, parent: Yield_, stap: Optional[SilkTypeActivityP
 
 
 def _apply_yield_entries(db: Session, entries: list[dict], *, yield_month: str, fig_id: Optional[str],
-                         meeting_id: Optional[str] = None, farmer_submission_id: Optional[str] = None) -> list[Yield_]:
+                         entered_by_user_id: str, entered_by_role: str,
+                         meeting_id: Optional[str] = None,
+                         farmer_submission_id: Optional[str] = None) -> list[Yield_]:
     """Creates Yield_/ByproductEntry/YieldInputEntry rows (with Stock deltas) from raw entry
     dicts — the same shape MeetingIn's body uses. Shared by the FIG-meeting submission path
     (linked via meeting_id) and the solo-farmer submission path (linked via farmer_submission_id)
     so both run the exact same validation (including the loss-reason-required rule) exactly once,
-    not two drifting copies. Exactly one of meeting_id/farmer_submission_id is set per call."""
+    not two drifting copies. Exactly one of meeting_id/farmer_submission_id is set per call.
+
+    entered_by_user_id/entered_by_role identify whoever keyed the figures. On the FIG path
+    that is the President recording on a member's behalf, so it is genuinely distinct from
+    Yield_.farmer_id. On a correction acceptance these are the ORIGINAL submitter, not the
+    approving admin: the production row should say who asserted the number, and who allowed
+    it is already recorded on the correction row as reviewed_by_user_id."""
     farmer_ids = {e["farmer_id"] for e in entries}
     stap_ids = {e["stap_id"] for e in entries}
     farmers = {f.id: f for f in db.query(Farmer).filter(Farmer.id.in_(farmer_ids or [""])).all()}
@@ -178,7 +188,7 @@ def _apply_yield_entries(db: Session, entries: list[dict], *, yield_month: str, 
                 400, f"{farmer.first_name} {farmer.last_name} is not registered for "
                      f"{activity_name}.")
         sold_qty = float(e.get("sold_qty", 0) or 0)
-        sold_rate = float(e.get("sold_rate", 0) or 0)
+        sold_rate = to_money(e.get("sold_rate"))
         # Blank means "not reported yet"; 0 means "reported as nothing". Only the second
         # should be questioned. Planned is auto-prefilled from last month's Next Month Plan,
         # so treating blank as 0 made the prefill alone fail the whole meeting for any farmer
@@ -205,7 +215,9 @@ def _apply_yield_entries(db: Session, entries: list[dict], *, yield_month: str, 
             planned_yield=planned, actual_yield=actual,
             next_month_plan=float(e.get("next_plan", 0) or 0),
             stock_balance=float(e.get("stock", 0) or 0),
-            sold_quantity=sold_qty, sold_rate=sold_rate, earning=sold_qty * sold_rate,
+            sold_quantity=sold_qty, sold_rate=sold_rate,
+            earning=money_mul(sold_qty, sold_rate),
+            entered_by_user_id=entered_by_user_id, entered_by_role=entered_by_role,
             loss_reason_id=loss_reason_id, remarks=e.get("remarks", "") or "",
         )
         db.add(row)
@@ -217,7 +229,20 @@ def _apply_yield_entries(db: Session, entries: list[dict], *, yield_month: str, 
     return created
 
 
-def _apply_meeting_entries(db: Session, meeting: Meeting, attendance: list[dict], entries: list[dict]) -> list[Yield_]:
+def resolve_entered_by(db: Session, user_id: str) -> tuple[str, str]:
+    """(user_id, role) for whoever keyed a set of production rows.
+
+    Used by the correction-accept paths, which attribute the recreated rows to the ORIGINAL
+    submitter rather than the approving admin, and so only have an id to start from. Falls
+    back to the stored role default if the user has since been deleted, rather than failing
+    an acceptance over a missing name.
+    """
+    role = db.query(User.role).filter(User.id == user_id).scalar()
+    return user_id, role or "FIG_PRESIDENT"
+
+
+def _apply_meeting_entries(db: Session, meeting: Meeting, attendance: list[dict], entries: list[dict],
+                           *, entered_by_user_id: str, entered_by_role: str) -> list[Yield_]:
     """Attendance roll-call + delegates the actual entry-creation loop to _apply_yield_entries —
     kept separate because attendance/present-filtering is a FIG-meeting-only concept that doesn't
     apply to a solo farmer's own submission."""
@@ -230,7 +255,9 @@ def _apply_meeting_entries(db: Session, meeting: Meeting, attendance: list[dict]
 
     present_entries = [e for e in entries if e["farmer_id"] in present_ids]
     return _apply_yield_entries(db, present_entries, yield_month=meeting.meeting_month,
-                                fig_id=meeting.fig_id, meeting_id=meeting.id)
+                                fig_id=meeting.fig_id, meeting_id=meeting.id,
+                                entered_by_user_id=entered_by_user_id,
+                                entered_by_role=entered_by_role)
 
 
 @router.post("/meetings")
@@ -253,7 +280,8 @@ def submit_meeting(body: MeetingIn, user: User = Depends(require_roles("FIG_PRES
     db.add(meeting)
     db.flush()
 
-    created = _apply_meeting_entries(db, meeting, body.attendance, body.entries)
+    created = _apply_meeting_entries(db, meeting, body.attendance, body.entries,
+                                     entered_by_user_id=user.id, entered_by_role=user.role)
     _consume_fig_drafts(db, meeting.fig_id, m_month)
 
     try:
@@ -506,7 +534,7 @@ def _serialize_correction_preview(db: Session, meeting: Meeting, correction: Mee
         stap = staps.get(e["stap_id"])
         farmer = farmers.get(e["farmer_id"])
         sold_qty = float(e.get("sold_qty", 0) or 0)
-        sold_rate = float(e.get("sold_rate", 0) or 0)
+        sold_rate = to_money(e.get("sold_rate"))
         entries.append({
             "farmer_id": e["farmer_id"], "farmer_name": _farmer_name(e["farmer_id"]),
             "stap_id": e["stap_id"], "activity_name": activities.get(stap.activity_id, "—") if stap else "—",
@@ -514,7 +542,8 @@ def _serialize_correction_preview(db: Session, meeting: Meeting, correction: Mee
                 "product_name": _product_name(stap.product_id) if stap else "—",
                 "planned_yield": float(e.get("planned", 0) or 0), "actual_yield": float(e.get("actual", 0) or 0),
                 "next_month_plan": float(e.get("next_plan", 0) or 0), "stock_balance": float(e.get("stock", 0) or 0),
-                "sold_quantity": sold_qty, "sold_rate": sold_rate, "earning": sold_qty * sold_rate,
+                "sold_quantity": sold_qty, "sold_rate": sold_rate,
+                "earning": money_mul(sold_qty, sold_rate),
                 "loss_reason_id": e.get("loss_reason_id"), "loss_reason_name": loss_reasons.get(e.get("loss_reason_id")),
             },
             "byproducts": [
@@ -522,8 +551,9 @@ def _serialize_correction_preview(db: Session, meeting: Meeting, correction: Mee
                     "product_id": b.get("product_id"), "product_name": _product_name(b.get("product_id")),
                     "quantity": float(b.get("quantity", 0) or 0), "planned_quantity": float(b.get("planned_quantity", 0) or 0),
                     "next_month_plan": float(b.get("next_month_plan", 0) or 0), "stock_balance": float(b.get("stock_balance", 0) or 0),
-                    "sold_quantity": float(b.get("sold_quantity", 0) or 0), "sold_rate": float(b.get("sold_rate", 0) or 0),
-                    "earning": float(b.get("sold_quantity", 0) or 0) * float(b.get("sold_rate", 0) or 0),
+                    "sold_quantity": float(b.get("sold_quantity", 0) or 0),
+                    "sold_rate": to_money(b.get("sold_rate")),
+                    "earning": money_mul(b.get("sold_quantity"), b.get("sold_rate")),
                     "loss_reason_id": b.get("loss_reason_id"), "loss_reason_name": loss_reasons.get(b.get("loss_reason_id")),
                 }
                 for b in (e.get("byproducts") or [])
@@ -660,7 +690,11 @@ def accept_correction(correction_id: str, user: User = Depends(get_current_user)
     meeting.meeting_month = payload["meeting_date"][:7]
     db.add(meeting)
 
-    _apply_meeting_entries(db, meeting, payload.get("attendance") or [], payload.get("entries") or [])
+    # The figures were authored by whoever requested the correction; `user` here is the
+    # State Admin approving it, recorded separately on correction.reviewed_by_user_id.
+    entered_by, entered_role = resolve_entered_by(db, correction.submitted_by_user_id)
+    _apply_meeting_entries(db, meeting, payload.get("attendance") or [], payload.get("entries") or [],
+                           entered_by_user_id=entered_by, entered_by_role=entered_role)
     _consume_fig_drafts(db, meeting.fig_id, meeting.meeting_month)
 
     correction.status = "ACCEPTED"

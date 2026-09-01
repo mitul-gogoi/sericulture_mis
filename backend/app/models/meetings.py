@@ -1,5 +1,6 @@
 """Meeting, attendance, yield/byproduct/input production records, and stock snapshots."""
 from datetime import datetime, date
+from decimal import Decimal
 from typing import Optional, List
 from sqlmodel import SQLModel, Field, Column, JSON
 from sqlalchemy import UniqueConstraint, Index, Text
@@ -58,10 +59,22 @@ class Yield_(SQLModel, table=True):
     next_month_plan: float = 0
     stock_balance: float = 0
     sold_quantity: float = 0
-    sold_rate: float = 0
-    earning: float = 0
+    # Rupees are NUMERIC(14, 2), never float -- see app/core/money.py. Quantities above
+    # stay float on purpose: they are measurements, not money.
+    sold_rate: Decimal = Field(default=Decimal("0.00"), max_digits=14, decimal_places=2)
+    earning: Decimal = Field(default=Decimal("0.00"), max_digits=14, decimal_places=2)
     loss_reason_id: Optional[str] = Field(default=None, foreign_key="loss_reasons.id", index=True)
     remarks: Optional[str] = Field(default=None, max_length=500)
+    # Who keyed this row. `entered_by_role` alone could not answer "which FIG President?",
+    # and it was never actually assigned -- every row silently took the default, including
+    # solo-farmer submissions where FIG_PRESIDENT is simply wrong. Both are now set from
+    # the same user at every write path.
+    #
+    # Nullable because rows predating this column have no knowable author; a backfill
+    # would be a guess. Deliberately not duplicated onto ByproductEntry/YieldInputEntry --
+    # both carry a non-null parent_yield_id and already read farmer/fig/district off the
+    # parent, so attribution is one join away.
+    entered_by_user_id: Optional[str] = Field(default=None, foreign_key="users.id", index=True)
     entered_by_role: str = Field(default="FIG_PRESIDENT", max_length=20)
     submission_status: str = Field(default="Submitted", max_length=20)
     submitted_at: datetime = Field(default_factory=_now)
@@ -88,8 +101,10 @@ class ByproductEntry(SQLModel, table=True):
     next_month_plan: float = 0
     stock_balance: float = 0
     sold_quantity: float = 0
-    sold_rate: float = 0
-    earning: float = 0
+    # Rupees are NUMERIC(14, 2), never float -- see app/core/money.py. Quantities above
+    # stay float on purpose: they are measurements, not money.
+    sold_rate: Decimal = Field(default=Decimal("0.00"), max_digits=14, decimal_places=2)
+    earning: Decimal = Field(default=Decimal("0.00"), max_digits=14, decimal_places=2)
     loss_reason_id: Optional[str] = Field(default=None, foreign_key="loss_reasons.id", index=True)
     remarks: Optional[str] = Field(default=None, max_length=500)
     submission_status: str = Field(default="Submitted", max_length=20)
