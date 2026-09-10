@@ -10,7 +10,7 @@ from app.core.deps import get_current_user
 from app.models import (
     SilkType, Activity, Product, SilkTypeActivityProduct, InputSourceType, StapSourceType,
     InputSourceCategory, User, Yield_, ByproductEntry, YieldInputEntry, Stock, Training, Fig, Farmer,
-    ConversionStandard,
+    ConversionStandard, CropSeason,
     FigActivity,
 )
 from ._common import _SA, _q, _get_or_404, ActiveToggleIn
@@ -754,4 +754,111 @@ def delete_conversion_standard(cs_id: str, user: User = Depends(_SA), db: Sessio
         raise HTTPException(400, "Deactivate this conversion standard before deleting it")
     delete_or_conflict(db, c, "Cannot delete — this conversion standard is still referenced elsewhere")
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- crop seasons
+# The per-silk-type crop calendar. A crop is the real unit of production; a month is only a
+# reporting boundary. See models/masters.py's CropSeason and services/crop_lots.py.
+class CropSeasonIn(BaseModel):
+    silk_type_id: str
+    season_name: str = Field(min_length=1, max_length=60)
+    sequence: int = 0
+    typical_start_month: Optional[int] = Field(default=None, ge=1, le=12)
+    typical_end_month: Optional[int] = Field(default=None, ge=1, le=12)
+    typical_cycle_days: Optional[int] = Field(default=None, gt=0, le=400)
+    is_active: Optional[bool] = None
+
+
+def _serialize_crop_season(r: CropSeason, silk_types: dict) -> dict:
+    return {
+        "id": r.id, "silk_type_id": r.silk_type_id,
+        "silk_type_name": silk_types.get(r.silk_type_id),
+        "season_name": r.season_name, "sequence": r.sequence,
+        "typical_start_month": r.typical_start_month, "typical_end_month": r.typical_end_month,
+        "typical_cycle_days": r.typical_cycle_days, "is_active": r.is_active,
+    }
+
+
+@router.get("/crop-seasons")
+def list_crop_seasons(silk_type_id: Optional[str] = None, all: bool = False,
+                      db: Session = Depends(get_session)):
+    q = _q(db, CropSeason, all)
+    if silk_type_id:
+        q = q.filter(CropSeason.silk_type_id == silk_type_id)
+    silk_types = {s.id: s.silk_type_name for s in db.query(SilkType).all()}
+    rows = [_serialize_crop_season(r, silk_types) for r in q.all()]
+    rows.sort(key=lambda r: (r["silk_type_name"] or "", r["sequence"], r["season_name"]))
+    return rows
+
+
+def _validate_crop_season(db: Session, body: CropSeasonIn):
+    _get_or_404(db, SilkType, body.silk_type_id, "Silk type")
+
+
+@router.post("/crop-seasons")
+def create_crop_season(body: CropSeasonIn, user: User = Depends(_SA),
+                       db: Session = Depends(get_session)):
+    _validate_crop_season(db, body)
+    c = CropSeason(silk_type_id=body.silk_type_id, season_name=body.season_name.strip(),
+                   sequence=body.sequence, typical_start_month=body.typical_start_month,
+                   typical_end_month=body.typical_end_month,
+                   typical_cycle_days=body.typical_cycle_days,
+                   is_active=True if body.is_active is None else body.is_active)
+    db.add(c)
+    commit_or_conflict(db, "That crop season already exists for this silk type — edit or reactivate it instead")
+    db.refresh(c)
+    return c
+
+
+@router.patch("/crop-seasons/{season_id}")
+def update_crop_season(season_id: str, body: CropSeasonIn, user: User = Depends(_SA),
+                       db: Session = Depends(get_session)):
+    c = _get_or_404(db, CropSeason, season_id, "Crop season")
+    _validate_crop_season(db, body)
+    c.silk_type_id, c.season_name = body.silk_type_id, body.season_name.strip()
+    c.sequence = body.sequence
+    c.typical_start_month, c.typical_end_month = body.typical_start_month, body.typical_end_month
+    c.typical_cycle_days = body.typical_cycle_days
+    if body.is_active is not None:
+        c.is_active = body.is_active
+    commit_or_conflict(db, "That crop season already exists for this silk type")
+    db.refresh(c)
+    return c
+
+
+def _crop_season_blockers(db: Session, season_id: str) -> list[str]:
+    """What is using this season, so the admin sees it before deactivating or deleting.
+
+    Nothing references CropSeason yet -- CropLot arrives in the next change and adds its
+    count here. Kept as a real (empty) list rather than omitted so the endpoint's shape and
+    the frontend's usage check are settled from the start."""
+    return []
+
+
+@router.get("/crop-seasons/{season_id}/usage")
+def crop_season_usage(season_id: str, user: User = Depends(get_current_user),
+                      db: Session = Depends(get_session)):
+    _get_or_404(db, CropSeason, season_id, "Crop season")
+    return {"blockers": _crop_season_blockers(db, season_id)}
+
+
+@router.patch("/crop-seasons/{season_id}/active")
+def toggle_crop_season(season_id: str, body: ActiveToggleIn, user: User = Depends(_SA),
+                       db: Session = Depends(get_session)):
+    c = _get_or_404(db, CropSeason, season_id, "Crop season")
+    c.is_active = body.is_active
+    db.commit()
+    return {"ok": True, "is_active": c.is_active}
+
+
+@router.delete("/crop-seasons/{season_id}")
+def delete_crop_season(season_id: str, user: User = Depends(_SA),
+                       db: Session = Depends(get_session)):
+    c = _get_or_404(db, CropSeason, season_id, "Crop season")
+    if c.is_active:
+        raise HTTPException(400, "Deactivate this crop season before deleting it")
+    blockers = _crop_season_blockers(db, season_id)
+    if blockers:
+        raise HTTPException(400, "Cannot delete — still used by " + ", ".join(blockers))
+    delete_or_conflict(db, c, "Cannot delete — this crop season is still referenced elsewhere")
     return {"ok": True}

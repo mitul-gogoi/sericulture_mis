@@ -5,7 +5,7 @@ from app.core.config import settings
 from app.core.security import hash_password
 from app.models import (
     District, SericultureCircle, DirectorateOffice, FigSettings, Caste, Religion, EducationLevel, LossReason,
-    Scheme, User, SilkType, Stock, AssetType, _now,
+    Scheme, User, SilkType, Stock, AssetType, CropSeason, _now,
 )
 
 DISTRICTS = [
@@ -284,6 +284,39 @@ def _seed_schemes(db: Session, silk_type_map: dict[str, str], activity_map: dict
     db.flush()
 
 
+# Muga's crop calendar. Seeded because these six are reasonably documented; Eri and
+# Mulberry are deliberately NOT seeded -- their authoritative season names as Assam uses
+# them are not something to guess at, and a wrong vocabulary would be baked into a year of
+# data. The State Admin enters those through Master Data -> Crop Seasons.
+#
+# (name, sequence, typical_start_month, typical_end_month, typical_cycle_days)
+# Cycle days are indicative and correctable in the UI.
+MUGA_CROP_SEASONS = [
+    ("Chotua", 1, 3, 4, 50),
+    ("Jethua", 2, 5, 6, 50),
+    ("Aherua", 3, 6, 7, 50),
+    ("Bhodia", 4, 8, 9, 50),
+    ("Kotia", 5, 10, 11, 50),
+    ("Jarua", 6, 12, 1, 55),   # spans the year boundary
+]
+
+
+def _seed_crop_seasons(db: Session, silk_type_map: dict[str, str]) -> None:
+    """Idempotent on (silk_type, season_name), matching _seed_circles -- a second boot must
+    not duplicate these, and a season an admin has since edited must not be reverted."""
+    muga_id = silk_type_map.get("Muga")
+    if not muga_id:
+        return
+    for name, seq, start, end, days in MUGA_CROP_SEASONS:
+        row = db.query(CropSeason).filter(
+            CropSeason.silk_type_id == muga_id, CropSeason.season_name == name).first()
+        if row:
+            continue
+        db.add(CropSeason(silk_type_id=muga_id, season_name=name, sequence=seq,
+                          typical_start_month=start, typical_end_month=end,
+                          typical_cycle_days=days))
+
+
 def _seed_silk_types(db: Session) -> dict[str, str]:
     out: dict[str, str] = {}
     for name in SILK_TYPES:
@@ -351,7 +384,8 @@ def seed_all(db: Session) -> None:
     _seed_lookups(db)
     _seed_asset_types(db)
 
-    _seed_silk_types(db)
+    silk_type_map = _seed_silk_types(db)
+    _seed_crop_seasons(db, silk_type_map)
     # Activities/Products/STAP/Schemes are no longer auto-seeded — State Admin builds
     # these up from scratch via Master Data. Demo State/District Admin logins are no
     # longer auto-seeded either — the one real State Admin login is created once via

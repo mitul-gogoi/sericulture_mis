@@ -10,6 +10,7 @@ __all__ = ["Designation",
     "District", "Lac", "DirectorateOffice", "FigSettings", "SericultureCircle",
     "Caste", "Religion", "EducationLevel", "LossReason", "InputSourceCategory", "InputSourceType",
     "SilkType", "Activity", "Product", "SilkTypeActivityProduct", "StapSourceType", "ConversionStandard",
+    "CropSeason",
 ]
 
 
@@ -226,3 +227,35 @@ class ConversionStandard(SQLModel, table=True):
     is_active: bool = True
     created_at: datetime = Field(default_factory=_now)
     __table_args__ = (UniqueConstraint("silk_type_id", "input_product_id", "output_product_id"),)
+
+
+class CropSeason(SQLModel, table=True):
+    """A named crop of one silk type — Muga's Jethua, Aherua and so on.
+
+    Sericulture runs on crops, not calendar months. A crop brushed in late July and harvested
+    in mid-August is one biological event that the monthly reporting cycle happens to split in
+    two, which is why the Yield View's Expected column reads as total failure in July and
+    production-from-nothing in August. A CropSeason is the vocabulary that lets a CropLot span
+    those months as a single unit.
+
+    Per silk type, exactly like Activity — each silk type has its own crop calendar, so this is
+    master data the State Admin maintains rather than a hardcoded list. Only Muga is seeded
+    (its six crops are reasonably documented); Eri and Mulberry are deliberately left empty
+    rather than guessed at, because a wrong vocabulary would be baked into a year of data.
+
+    typical_cycle_days is the load-bearing field: brushing date + cycle days is what turns a
+    recorded crop start into a forecast harvest date, which is the whole basis of the supply
+    pipeline. typical_start_month/typical_end_month only default the season picker at
+    submission time and are always overridable.
+    """
+    __tablename__ = "crop_seasons"
+    id: str = Field(default_factory=_uuid, primary_key=True)
+    silk_type_id: str = Field(foreign_key="silk_types.id", index=True)
+    season_name: str = Field(max_length=60)
+    sequence: int = 0
+    typical_start_month: Optional[int] = None   # 1-12
+    typical_end_month: Optional[int] = None     # 1-12; may be < start (Jarua spans Dec-Jan)
+    typical_cycle_days: Optional[int] = None    # brushing -> harvest
+    is_active: bool = True
+    created_at: datetime = Field(default_factory=_now)
+    __table_args__ = (UniqueConstraint("silk_type_id", "season_name"),)

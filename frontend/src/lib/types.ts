@@ -71,6 +71,16 @@ export interface ConversionStandard {
   min_pct: number; max_pct: number; is_active: boolean;
 }
 
+export interface CropSeason {
+  id: string; silk_type_id: string; silk_type_name: string | null;
+  season_name: string; sequence: number;
+  typical_start_month: number | null; typical_end_month: number | null;
+  // Brushing -> harvest. This is what turns a recorded crop start into a forecast
+  // harvest date, so the supply pipeline is only as good as this number.
+  typical_cycle_days: number | null;
+  is_active: boolean;
+}
+
 export interface Farmer {
   id: string; farmer_code: string;
   first_name: string; middle_name?: string | null; last_name: string;

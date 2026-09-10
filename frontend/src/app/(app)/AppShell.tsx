@@ -35,6 +35,7 @@ const MASTERS_CHILDREN: NavItem[] = [
   { href: "/masters/products", label: "Products", icon: Package },
   { href: "/masters/silk-type-activity-products", label: "Map Activity to Product", icon: TreeStructure },
   { href: "/masters/conversion-standards", label: "Conversion Standards", icon: ArrowsDownUp },
+  { href: "/masters/crop-seasons", label: "Crop Seasons", icon: Butterfly },
   { href: "/masters/loss-reasons", label: "Loss Reasons", icon: Warning },
   { href: "/masters/input-source-categories", label: "Input Source Categories", icon: Tag },
   { href: "/masters/input-source-types", label: "Input Source Types", icon: Compass },
