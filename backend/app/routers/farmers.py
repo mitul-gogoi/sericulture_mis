@@ -29,6 +29,7 @@ from app.services import farmer_bulk
 from app.routers.lands import VALID_LAND_TYPES
 from app.routers.meetings import _apply_yield_entries, _validate_entries_readonly
 from app.core.scope import active_district
+from app.services.submission_expectation import REASON_LABELS, active_pause, cancel_pause_for_activity
 
 _PAGE_SIZES = {10, 20, 50, 100}
 
@@ -415,9 +416,15 @@ def get_own_summary(user: User = Depends(require_roles("FARMER")), db: Session =
         Land.farmer_id == f.id, Land.gps_verified == "Not Submitted").count()
     asset_count = db.query(AssetInstance).filter(
         AssetInstance.owner_type == "FARMER", AssetInstance.owner_id == f.id).count()
+    # A FIG member's obligation is their FIG's; a solo farmer's is their own.
+    pause = active_pause(db, "FIG", fig.id, current_month) if fig         else active_pause(db, "FARMER", f.id, current_month)
     return {
         "fig_id": fig.id if fig else None, "fig_name": fig.fig_name if fig else None,
         "has_draft_this_month": has_draft_this_month,
+        "submission_expected": pause is None,
+        "pause": {"id": pause.id, "to_month": pause.to_month,
+                  "reason_label": REASON_LABELS.get(pause.reason_code, pause.reason_code)}
+                 if pause else None,
         "fig_code": fig.fig_code if fig else None,
         "current_month": current_month, "submitted_this_month": submitted_this_month,
         "land_count": land_count, "lands_needing_gps": lands_needing_gps, "asset_count": asset_count,
@@ -464,6 +471,11 @@ def create_own_submission(body: FarmerSubmissionIn, user: User = Depends(require
     created = _apply_yield_entries(db, entries, yield_month=body.submission_month,
                                    fig_id=None, farmer_submission_id=submission.id,
                                    entered_by_user_id=user.id, entered_by_role=user.role)
+    # Submitting is itself evidence of activity, so it ends any declared dormancy covering
+    # this month rather than being rejected by it. Rejecting would be the wrong lesson: the
+    # point of the feature is to remove friction, not add a new way to be blocked.
+    cancel_pause_for_activity(db, "FARMER", user.farmer_id, body.submission_month,
+                              f"Superseded by a submission for {body.submission_month}", user.id)
     try:
         db.commit()
     except IntegrityError:

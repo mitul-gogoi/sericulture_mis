@@ -17,6 +17,9 @@ from app.services.meeting_reports import submission_status_rows, fp_submission_h
 from app.services.assets import asset_report_rows
 from app.services import yield_matrix
 from app.core.scope import active_district
+from app.services.submission_expectation import (
+    REASON_LABELS, active_pause, expected_fig_ids, paused_owner_ids,
+)
 from app.models import (
     Farmer, Fig, District, Land, Training, FigMember, Meeting, Yield_,
     User, Product, ByproductEntry, Stock, MeetingCorrection,
@@ -27,18 +30,32 @@ router = APIRouter(prefix="/reports", tags=["reports"])
 
 
 def _submission_stats(db: Session, months: list[str]) -> dict:
-    """Per-district FIG submission completeness over the given months."""
-    figs = db.query(Fig.district_id, func.count(Fig.id).label("total")).filter(Fig.is_active).group_by(Fig.district_id).all()
+    """Per-district FIG submission completeness over the given months.
+
+    Expected is summed per month from services/submission_expectation rather than being
+    total_figs * len(months). The old form counted a FIG for months before it was formed and
+    for months it has declared dormant, so the heatmap disagreed with the submission grid --
+    the same FIG could be 'Not Expected' on one screen and dragging a district's percentage
+    down on another."""
+    district_of = {fid: did for fid, did in
+                   db.query(Fig.id, Fig.district_id).filter(Fig.is_active).all()}
     submitted = db.query(Fig.district_id, func.count(Meeting.id).label("done")).join(
         Meeting, Meeting.fig_id == Fig.id).filter(Meeting.meeting_month.in_(months), Fig.is_active).group_by(Fig.district_id).all()
     sub_map = {r.district_id: int(r.done) for r in submitted}
+
+    expected_per_district: dict[str, int] = {}
+    for m in months:
+        for fid in expected_fig_ids(db, m):
+            did = district_of.get(fid)
+            if did:
+                expected_per_district[did] = expected_per_district.get(did, 0) + 1
+
     out = {}
-    for r in figs:
-        total_figs = int(r.total or 0)
-        expected = total_figs * len(months)
-        done = sub_map.get(r.district_id, 0)
+    for did in set(district_of.values()) | set(expected_per_district) | set(sub_map):
+        expected = expected_per_district.get(did, 0)
+        done = sub_map.get(did, 0)
         pct = round((done / expected) * 100, 1) if expected else 0
-        out[r.district_id] = {"total_figs": total_figs, "submitted": done, "pct": pct}
+        out[did] = {"total_figs": expected, "submitted": done, "pct": pct}
     return out
 
 
@@ -56,6 +73,9 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
             "pending_corrections": db.query(func.count(MeetingCorrection.id)).filter(MeetingCorrection.status == "PENDING").scalar() or 0,
             "current_month": cur_month,
             "monthly_submitted_count": db.query(func.count(Meeting.id)).filter(Meeting.meeting_month == cur_month).scalar() or 0,
+            # The denominator for "X of Y submitted". NOT the raw FIG count: a FIG formed this
+            # month never owed a submission, and one that has declared dormancy does not either.
+            "monthly_expected_count": len(expected_fig_ids(db, cur_month)),
         }
     if user.role == "DISTRICT_ADMIN":
         farmer_ids = [f.id for f in db.query(Farmer.id).filter(Farmer.district_id == active_district(user)).all()]
@@ -82,6 +102,9 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
             "current_month": cur_month,
             "monthly_submitted_count": db.query(func.count(Meeting.id)).filter(
                 Meeting.fig_id.in_(fig_ids or [""]), Meeting.meeting_month == cur_month).scalar() or 0,
+            "monthly_expected_count": len(expected_fig_ids(db, cur_month, active_district(user))),
+            "paused_owners": (len(paused_owner_ids(db, "FIG", cur_month, active_district(user)))
+                              + len(paused_owner_ids(db, "FARMER", cur_month, active_district(user)))),
         }
     if user.role == "FIG_PRESIDENT":
         fig = db.query(Fig).filter(Fig.id == user.fig_id).first()
@@ -102,8 +125,13 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
         assets_needing_gps = db.query(func.count(AssetInstance.id)).filter(
             AssetInstance.owner_id.in_((member_ids + [user.fig_id or ""]) or [""]),
             AssetInstance.gps_status.in_(("Not Submitted", "Failed"))).scalar() or 0
+        pause = active_pause(db, "FIG", user.fig_id or "", cur_month)
         return {"members": members, "meetings": meetings,
                 "submitted_this_month": submitted, "current_month": cur_month,
+                "submission_expected": pause is None,
+                "pause": {"id": pause.id, "to_month": pause.to_month,
+                          "reason_label": REASON_LABELS.get(pause.reason_code, pause.reason_code)}
+                         if pause else None,
                 "fig_name": fig.fig_name if fig else None, "fig_code": fig.fig_code if fig else None,
                 "district_name": district.district_name if district else None,
                 "lands_needing_gps": lands_needing_gps, "assets_needing_gps": assets_needing_gps}

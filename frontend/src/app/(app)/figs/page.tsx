@@ -51,6 +51,9 @@ export default function FIGsPage() {
   const canEditDetails = user?.role === "DISTRICT_ADMIN";
   const canToggleActive = user?.role === "STATE_ADMIN" || user?.role === "DISTRICT_ADMIN";
   const canManageMembership = user?.role === "STATE_ADMIN" || user?.role === "DISTRICT_ADMIN";
+  // Narrower than membership on purpose: the backend refuses a State Admin here (SA does not
+  // edit FIG records), so offering the control would only produce a 403.
+  const canDeclarePause = user?.role === "DISTRICT_ADMIN" || user?.role === "FIG_PRESIDENT";
 
   const [open, setOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -401,6 +404,7 @@ export default function FIGsPage() {
           editingFig={editingFig} editForm={editForm} setEditForm={setEditForm}
           onEditClick={openFigEdit} onSaveEdit={saveFigEdit} onCancelEdit={() => { setEditingFig(false); setEditForm(null); setEditNewAssets([]); }}
           canEditDetails={canEditDetails} canToggleActive={canToggleActive} canManageMembership={canManageMembership}
+          canDeclarePause={canDeclarePause}
           onToggleActive={toggleFigActive} onClose={() => { setDetailId(null); setEditingFig(false); setEditForm(null); setEditNewAssets([]); }}
           memberFarmer={memberFarmer} setMemberFarmer={setMemberFarmer}
           detailUnassignedFarmers={detailUnassignedFarmers} onAddMember={addMember}

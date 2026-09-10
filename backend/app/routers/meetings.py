@@ -23,6 +23,7 @@ from app.models import (
 )
 from app.schemas import MeetingIn, MeetingCorrectionIn, MeetingCorrectionRejectIn
 from app.core.scope import active_district
+from app.services.submission_expectation import cancel_pause_for_activity
 
 router = APIRouter(tags=["meetings_yields"])
 
@@ -314,6 +315,10 @@ def submit_meeting(body: MeetingIn, user: User = Depends(require_roles("FIG_PRES
     created = _apply_meeting_entries(db, meeting, body.attendance, body.entries,
                                      entered_by_user_id=user.id, entered_by_role=user.role)
     _consume_fig_drafts(db, meeting.fig_id, m_month)
+    # Submitting is evidence of activity, so it ends any declared dormancy covering this
+    # month rather than being rejected by it.
+    cancel_pause_for_activity(db, "FIG", meeting.fig_id, m_month,
+                              f"Superseded by a submission for {m_month}", user.id)
 
     try:
         db.commit()

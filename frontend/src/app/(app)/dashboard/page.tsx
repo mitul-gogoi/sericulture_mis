@@ -8,6 +8,7 @@ import type { DashboardStats } from "@/lib/types";
 import { OnboardingSummary } from "./OnboardingSummary";
 import { ProductionTiles, StockTiles } from "./ProductTiles";
 import { ActivityMixCard, DistrictMapCard, OnboardingTrendCard, ProductionChartCard, SubmissionMeter } from "./DashboardCharts";
+import { DormancyPanel } from "@/components/DormancyPanel";
 
 function Stat({ icon: Icon, label, value, tone = "primary", href }: { icon: React.ElementType; label: string; value: React.ReactNode; tone?: string; href?: string }) {
   const content = (
@@ -80,7 +81,10 @@ export default function DashboardPage() {
           <ActivityMixCard />
           <StockTiles />
 
-          <SubmissionMeter submitted={s.monthly_submitted_count ?? 0} total={s.figs ?? 0} month={s.current_month} />
+          {/* Expected, not the raw FIG count -- a FIG formed this month or declared dormant
+              never owed a submission, and counting it made a complete month read as a shortfall. */}
+          <SubmissionMeter submitted={s.monthly_submitted_count ?? 0}
+                           total={s.monthly_expected_count ?? s.figs ?? 0} month={s.current_month} />
 
         </>
       )}
@@ -122,9 +126,20 @@ export default function DashboardPage() {
                 <div className="label-tag mt-1">Submitted</div>
               </div>
               <div className="flex-1 rounded p-4 text-center" style={{ background: "#FBEFD6" }}>
-                <div className="font-heading text-3xl font-extrabold" style={{ color: "var(--warning)" }}>{Math.max((s.figs || 0) - (s.monthly_submitted_count || 0), 0)}</div>
+                <div className="font-heading text-3xl font-extrabold" style={{ color: "var(--warning)" }}>
+                  {Math.max((s.monthly_expected_count ?? s.figs ?? 0) - (s.monthly_submitted_count || 0), 0)}
+                </div>
                 <div className="label-tag mt-1">Pending</div>
               </div>
+              {(s.paused_owners ?? 0) > 0 && (
+                /* Shown so the Pending drop is explained rather than looking like data loss,
+                   and so a District Admin can see who to check on. */
+                <Link href="/meetings" className="flex-1 rounded p-4 text-center"
+                      style={{ background: "#EDEBE4" }}>
+                  <div className="font-heading text-3xl font-extrabold" style={{ color: "var(--text-muted)" }}>{s.paused_owners}</div>
+                  <div className="label-tag mt-1">Not farming</div>
+                </Link>
+              )}
             </div>
           </div>
         </>
@@ -169,12 +184,22 @@ export default function DashboardPage() {
               <div className="font-heading text-xl font-bold mt-3">
                 {s.submitted_this_month
                   ? <span className="badge badge-success">Submitted</span>
-                  : <span className="badge badge-warning">Not yet submitted</span>}
+                  /* Dormant is muted, not a warning: this FIG is not late, it has said it is
+                     not farming. Nagging it with a CTA would be exactly the noise the feature
+                     exists to remove. */
+                  : s.submission_expected === false
+                    ? <span className="badge badge-muted">Not reporting until {s.pause?.to_month}</span>
+                    : <span className="badge badge-warning">Not yet submitted</span>}
               </div>
-              {!s.submitted_this_month && (
+              {!s.submitted_this_month && s.submission_expected !== false && (
                 <Link href="/submission" data-testid="cta-start-submission" className="btn-primary mt-3 inline-flex items-center gap-2 text-sm">
                   <Calendar size={14} weight="bold" /> Start submission
                 </Link>
+              )}
+              {s.submission_expected === false && (
+                <p className="text-xs mt-2" style={{ color: "var(--text-muted)" }}>
+                  {s.pause?.reason_label}. Reporting resumes on its own after {s.pause?.to_month}.
+                </p>
               )}
             </div>
           </div>
@@ -199,20 +224,37 @@ export default function DashboardPage() {
               <div className="font-heading text-xl font-bold mt-3">
                 {s.submitted_this_month
                   ? <span className="badge badge-success">Submitted</span>
-                  : s.fig_id && s.has_draft_this_month
-                    ? <span className="badge badge-warning">Draft saved</span>
-                    : <span className="badge badge-warning">Not yet submitted</span>}
+                  : s.submission_expected === false
+                    ? <span className="badge badge-muted">Not reporting until {s.pause?.to_month}</span>
+                    : s.fig_id && s.has_draft_this_month
+                      ? <span className="badge badge-warning">Draft saved</span>
+                      : <span className="badge badge-warning">Not yet submitted</span>}
               </div>
-              {!s.submitted_this_month && (
+              {!s.submitted_this_month && s.submission_expected !== false && (
                 <Link href={s.fig_id ? "/farmer/draft" : "/farmer/submit"} className="btn-primary mt-3 inline-flex items-center gap-2 text-sm">
                   <Calendar size={14} weight="bold" /> {s.fig_id ? (s.has_draft_this_month ? "Edit draft" : "Start draft") : "Submit this month"}
                 </Link>
+              )}
+              {s.submission_expected === false && (
+                <p className="text-xs mt-2" style={{ color: "var(--text-muted)" }}>
+                  {s.pause?.reason_label}. Reporting resumes on its own after {s.pause?.to_month}.
+                </p>
               )}
             </div>
           </div>
 
           <ProductionTiles />
           <StockTiles />
+
+          {!s.fig_id && user.farmer_id && (
+            <div className="card p-6 mb-6">
+              <div className="label-tag mb-2">Monthly reporting</div>
+              {/* Only for a solo farmer. A FIG member reports through their President, so
+                  their dormancy is the FIG's to declare, not theirs. */}
+              <DormancyPanel ownerType="FARMER" ownerId={user.farmer_id}
+                             ownerName="you" canManage />
+            </div>
+          )}
 
           <div className="card p-6 mb-6">
             <Link href={s.fig_id ? "/farmer/meetings" : "/farmer/submissions"} className="btn-secondary inline-flex items-center gap-2">

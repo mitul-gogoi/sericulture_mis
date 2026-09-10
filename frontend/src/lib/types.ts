@@ -256,7 +256,22 @@ export interface PendingFarmerCorrectionRow {
 
 export interface SubmissionStatusRow {
   fig_id: string; fig_name: string; district_name: string | null;
-  status: "Submitted" | "Pending"; submitted_on: string | null; meeting_id: string | null;
+  // "Not Expected" means the FIG has declared dormancy for this month. It is deliberately a
+  // visible third state rather than a hidden row — the Directorate wants to see who is idle,
+  // and keeping the row is what lets a District Admin spot someone dormant suspiciously long.
+  // A FIG not yet formed produces no row at all; the two reasons are not the same thing.
+  status: "Submitted" | "Pending" | "Not Expected";
+  submitted_on: string | null; meeting_id: string | null;
+  pause_to_month?: string | null; pause_reason?: string | null;
+}
+
+export interface SubmissionPause {
+  id: string; owner_type: "FIG" | "FARMER"; owner_id: string; owner_name: string | null;
+  district_id: string; district_name: string | null;
+  from_month: string; to_month: string;
+  reason_code: string; reason_label: string; remarks: string | null;
+  declared_at: string; cancelled_at: string | null; cancel_reason: string | null;
+  is_active: boolean;
 }
 export interface FpSubmissionHistoryRow {
   meeting_id: string; month: string; meeting_title: string; submitted_on: string;
@@ -563,6 +578,16 @@ export interface DashboardStats {
   lands_needing_gps?: number; assets_needing_gps?: number;
   submitted_this_month?: boolean; current_month?: string;
   fig_name?: string | null; fig_code?: string | null; district_name?: string | null;
+  // The denominator for "X of Y submitted". NOT the raw FIG count: a FIG formed this month
+  // never owed a submission, and one that declared dormancy does not either.
+  monthly_submitted_count?: number; monthly_expected_count?: number;
+  paused_owners?: number;
+  // False while dormancy is declared for the current month.
+  submission_expected?: boolean;
+  pause?: { id: string; to_month: string; reason_label: string } | null;
+  // Present on the farmer summary only.
+  fig_id?: string | null; has_draft_this_month?: boolean;
+  land_count?: number; asset_count?: number;
 }
 
 export interface ActivityOnboardingItem {

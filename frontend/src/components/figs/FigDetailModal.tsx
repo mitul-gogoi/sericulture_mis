@@ -4,13 +4,14 @@ import { FigDetailView } from "./FigDetailView";
 import { FigEditForm, type FigEditFormState } from "./FigEditForm";
 import { FigMembersPanel } from "./FigMembersPanel";
 import { FigPresidentPanel, type PresForm } from "./FigPresidentPanel";
+import { DormancyPanel } from "@/components/DormancyPanel";
 import type { FigDetail, District, SericultureCircle, Lac, SilkTypeActivityProduct, Farmer, AssetType, AssetInstance } from "@/lib/types";
 import type { AssetRow } from "@/components/AssetRowsEditor";
 
 export function FigDetailModal({
   detail, staps, districts, allCircles, lacs,
   editingFig, editForm, setEditForm, onEditClick, onSaveEdit, onCancelEdit,
-  canEditDetails, canToggleActive, canManageMembership, onToggleActive, onClose,
+  canEditDetails, canToggleActive, canManageMembership, canDeclarePause, onToggleActive, onClose,
   memberFarmer, setMemberFarmer, detailUnassignedFarmers, onAddMember, onRemoveMember,
   minMembers,
   presForm, setPresForm, onSetPresident,
@@ -20,6 +21,7 @@ export function FigDetailModal({
   editingFig: boolean; editForm: FigEditFormState | null; setEditForm: (f: FigEditFormState) => void;
   onEditClick: () => void; onSaveEdit: () => void; onCancelEdit: () => void;
   canEditDetails: boolean; canToggleActive: boolean; canManageMembership: boolean;
+  canDeclarePause: boolean;
   onToggleActive: () => void; onClose: () => void;
   memberFarmer: string; setMemberFarmer: (v: string) => void; detailUnassignedFarmers: Farmer[]; onAddMember: () => void;
   onRemoveMember: (m: FigDetail["members"][number]) => void; minMembers: number;
@@ -53,6 +55,14 @@ export function FigDetailModal({
                         assetTypes={assetTypes} editAssets={editAssets} editNewAssets={editNewAssets}
                         setEditNewAssets={setEditNewAssets} onDeleteAsset={onDeleteAsset} />
           )}
+          <div className="border-t pt-4 mt-4" style={{ borderColor: "var(--border)" }}>
+            <div className="label-tag mb-2">Monthly reporting</div>
+            {/* Whoever runs the FIG day to day says whether it is farming this season: its
+                own President, or the District Admin. State Admin sees it read-only, which is
+                also what the backend enforces — showing the button to SA would 403. */}
+            <DormancyPanel ownerType="FIG" ownerId={detail.id} ownerName={detail.fig_name}
+                           canManage={canDeclarePause} />
+          </div>
           <FigMembersPanel members={detail.members} canManage={canManageMembership}
                           detailUnassignedFarmers={detailUnassignedFarmers} memberFarmer={memberFarmer}
                           setMemberFarmer={setMemberFarmer} onAddMember={onAddMember}

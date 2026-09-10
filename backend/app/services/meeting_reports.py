@@ -5,20 +5,34 @@ from sqlalchemy.orm import Session
 from app.models import (
     Fig, Meeting, MeetingCorrection, District, Farmer, FarmerSubmission, FarmerSubmissionCorrection,
     Yield_, ByproductEntry, YieldInputEntry, Activity, Product, LossReason, InputSourceType, Scheme,
-    SilkTypeActivityProduct,
+    SilkTypeActivityProduct, SubmissionPause,
 )
 from app.core.money import money_mul, to_money
+from app.services.submission_expectation import REASON_LABELS, expected_fig_ids
 
 
 def submission_status_rows(db: Session, role: str, district_id: str | None, month: str) -> list[dict]:
-    """One row per FIG that had already been formed by `month` (formed the same month or
-    later never appears — a FIG isn't "Pending" before it exists). `district_id` scopes
-    District Admin to their own district; None means unscoped (State Admin)."""
+    """One row per FIG that existed in `month`, with a three-way status.
+
+    A FIG formed that month or later produces NO row -- it isn't "Pending" before it exists.
+    A FIG that has declared dormancy produces a row reading "Not Expected", because that is
+    information the Directorate wants and keeping the row is what lets a District Admin spot
+    someone dormant suspiciously long. The two reasons stay distinct on purpose.
+
+    The expected set comes from services/submission_expectation so this grid, the dashboards
+    and the district heatmap cannot drift apart -- before that helper existed they demonstrably
+    had. `district_id` scopes District Admin; None means unscoped (State Admin)."""
     query = db.query(Fig).filter(Fig.is_active)
     if district_id:
         query = query.filter(Fig.district_id == district_id)
     figs = query.order_by(Fig.fig_name).all()
-    figs = [f for f in figs if f.formation_date.strftime("%Y-%m") < month]
+    figs = [f for f in figs if f.formation_date and f.formation_date.strftime("%Y-%m") < month]
+    expected = expected_fig_ids(db, month, district_id)
+    pauses = {p.owner_id: p for p in db.query(SubmissionPause).filter(
+        SubmissionPause.owner_type == "FIG",
+        SubmissionPause.cancelled_at.is_(None),
+        SubmissionPause.from_month <= month,
+        SubmissionPause.to_month >= month).all()}
 
     fig_ids = [f.id for f in figs]
     meetings = {
@@ -31,13 +45,24 @@ def submission_status_rows(db: Session, role: str, district_id: str | None, mont
     out = []
     for f in figs:
         m = meetings.get(f.id)
+        pause = pauses.get(f.id)
+        # Submitted wins over a pause: a submission is evidence of activity, and the
+        # submission endpoints cancel the pause anyway.
+        if m:
+            status = "Submitted"
+        elif f.id not in expected:
+            status = "Not Expected"
+        else:
+            status = "Pending"
         out.append({
             "fig_id": f.id,
             "fig_name": f.fig_name,
             "district_name": district_names.get(f.district_id),
-            "status": "Submitted" if m else "Pending",
+            "status": status,
             "submitted_on": m.submitted_at if m else None,
             "meeting_id": m.id if m else None,
+            "pause_to_month": pause.to_month if pause and not m else None,
+            "pause_reason": REASON_LABELS.get(pause.reason_code) if pause and not m else None,
         })
     return out
 

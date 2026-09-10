@@ -9,6 +9,7 @@ from ._common import _uuid, _now
 __all__ = [
     "Meeting", "Attendance", "Yield_", "ByproductEntry", "YieldInputEntry", "Stock", "MeetingCorrection",
     "FarmerSubmission", "FarmerSubmissionCorrection", "FarmerDraftEntry", "CropLot",
+    "SubmissionPause",
 ]
 
 
@@ -284,4 +285,50 @@ class CropLot(SQLModel, table=True):
     __table_args__ = (
         UniqueConstraint("farmer_id", "activity_id", "crop_season_id", "crop_year"),
         Index("ix_crop_lots_district_status", "district_id", "status"),
+    )
+
+
+class SubmissionPause(SQLModel, table=True):
+    """A declared period during which a FIG or solo farmer is not producing, and therefore
+    owes no monthly submission.
+
+    Without this, a group that rears seasonally reads as Pending all through the off-season:
+    the data says they are late when they are not, the noise buries whoever genuinely is late,
+    and it quietly pressures people into submitting something rather than nothing.
+
+    Self-declared with no approval gate, because a queue would reintroduce exactly the problem
+    being solved -- the FIG reads as overdue until someone acts on it. A District Admin can
+    override instead.
+
+    Closed periods only. An open-ended pause would let an entity vanish from every report
+    permanently, and nobody would notice, because the overdue flag that would have raised it is
+    the very thing being suppressed.
+
+    Deliberately NOT derived from crop lots: derivation fails silently, so a FIG that forgot to
+    record a crop start would be marked "not expected" and disappear from oversight. An explicit
+    declaration cannot fail that way. The safe direction -- opening a crop cancels a pause -- is
+    wired up in routers/crop_lots.py.
+    """
+    __tablename__ = "submission_pauses"
+    id: str = Field(default_factory=_uuid, primary_key=True)
+    # Polymorphic owner with no FK, matching AssetInstance: the same logic serves FIGs and
+    # solo farmers, and two tables would mean duplicating every query.
+    owner_type: str = Field(max_length=10, index=True)      # FIG | FARMER
+    owner_id: str = Field(index=True)
+    # Denormalised so a District Admin can list pauses without joining through a polymorphic
+    # owner -- same reasoning as the district_id already carried on Yield_ and Stock.
+    district_id: str = Field(foreign_key="districts.id", index=True)
+    from_month: str = Field(max_length=7, index=True)       # YYYY-MM, inclusive
+    to_month: str = Field(max_length=7, index=True)         # YYYY-MM, inclusive
+    reason_code: str = Field(max_length=30)
+    remarks: Optional[str] = Field(default=None, sa_column=Column(Text))
+    declared_by_user_id: str = Field(foreign_key="users.id")
+    declared_at: datetime = Field(default_factory=_now)
+    # Cancel, never delete -- matches the no-hard-delete convention for transactional rows.
+    cancelled_by_user_id: Optional[str] = Field(default=None, foreign_key="users.id")
+    cancelled_at: Optional[datetime] = None
+    cancel_reason: Optional[str] = Field(default=None, sa_column=Column(Text))
+    __table_args__ = (
+        Index("ix_submission_pauses_owner", "owner_type", "owner_id"),
+        Index("ix_submission_pauses_window", "from_month", "to_month"),
     )
