@@ -27,7 +27,11 @@ STAGING="deploy-staging"                 # under the server user's $HOME
 OUT="$(mktemp -d)"                       # local scratch; removed on exit
 trap 'rm -rf "$OUT"' EXIT
 
-export MSYS_NO_PATHCONV=1
+# NOTE: do NOT export MSYS_NO_PATHCONV globally here. Git Bash hands MSYS paths like
+# /tmp/tmp.XXXX to git and scp and relies on conversion to turn them into Windows paths;
+# disabling it everywhere makes `git bundle create /tmp/.../update.bundle` fail with
+# "Unable to create ... .lock: No such file or directory". It is set inline, on only the
+# docker calls that pass container-side paths.
 
 log()  { printf '\n\033[1;32m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m    !\033[0m %s\n' "$*"; }
@@ -145,7 +149,9 @@ log "5/6  Checking the built images for a leaked backend URL"
 check_image() {
   local img="$1"
   local bad
-  bad="$(docker run --rm --entrypoint sh "$img" -c '
+  # MSYS_NO_PATHCONV inline: the /app paths below are inside the container, and Git Bash
+  # would otherwise be free to rewrite them into C:\app.
+  bad="$(MSYS_NO_PATHCONV=1 docker run --rm --entrypoint sh "$img" -c '
       grep -rlE "127\.0\.0\.1:8001|localhost:8001" /app 2>/dev/null | head -5
       find /app -maxdepth 3 -name ".env*" 2>/dev/null | head -5
     ' || true)"
