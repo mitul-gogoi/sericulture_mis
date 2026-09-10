@@ -19,7 +19,8 @@
         "--cwd", "C:\\Users\\SEWASE~1\\DOCUME~1\\MYWORK~1\\SERICU~2\\frontend",
         "dev"
       ],
-      "port": 3000
+      "port": 3000,
+      "autoPort": true
     }
   ]
 }

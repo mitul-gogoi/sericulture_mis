@@ -17,6 +17,7 @@ from app.services.meeting_reports import submission_status_rows, fp_submission_h
 from app.services.assets import asset_report_rows
 from app.services import yield_matrix
 from app.core.scope import active_district
+from app.services.supply_forecast import supply_forecast
 from app.services.submission_expectation import (
     REASON_LABELS, active_pause, expected_fig_ids, paused_owner_ids,
 )
@@ -333,6 +334,20 @@ def onboarding_trend(fiscal_year: Optional[str] = None, district_id: Optional[st
                      user: User = Depends(require_roles("STATE_ADMIN", "DISTRICT_ADMIN", "FIG_PRESIDENT")),
                      db: Session = Depends(get_session)):
     return _onboarding_trend_rows(fiscal_year, district_id, user, db)
+
+
+@router.get("/supply-forecast")
+def supply_forecast_endpoint(from_month: str, to_month: str,
+                             silk_type_id: Optional[str] = None,
+                             user: User = Depends(require_roles("STATE_ADMIN", "DISTRICT_ADMIN")),
+                             db: Session = Depends(get_session)):
+    """What is coming, and roughly when — the forward view an FPC needs to find buyers.
+
+    District Admin is pinned to the district they are acting as; State Admin sees everything."""
+    if from_month > to_month:
+        raise HTTPException(400, "The last month cannot be before the first")
+    district = active_district(user) if user.role == "DISTRICT_ADMIN" else None
+    return supply_forecast(db, from_month, to_month, silk_type_id, district)
 
 
 @router.get("/activity-onboarding")

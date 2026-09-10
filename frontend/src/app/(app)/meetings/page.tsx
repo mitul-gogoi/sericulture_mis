@@ -25,7 +25,7 @@ const fileViewerUrl = (path: string) => {
  * FIGs, and a solo farmer has no Pending row anywhere in the system. Without this list a
  * District Admin could neither see nor overturn a farmer's declaration.
  */
-function DormancyList({ month }: { month: string }) {
+function DormancyList({ month, canCancel }: { month: string; canCancel: boolean }) {
   const qc = useQueryClient();
   const { data: rows = [] } = useQuery<SubmissionPause[]>({
     queryKey: ["submission-pauses", "district", month],
@@ -54,13 +54,13 @@ Why is it resuming?`, "Reporting resumed");
       <div className="p-4 border-b">
         <h2 className="font-heading text-lg font-bold">Not farming this month</h2>
         <p className="text-sm mt-0.5" style={{ color: "var(--text-muted)" }}>
-          Declared dormant for {month}, so no submission is expected. Resume any of them if that
-          is wrong.
+          Declared dormant for {month}, so no submission is expected.
+          {canCancel && " Resume any of them if that is wrong."}
         </p>
       </div>
       <div className="overflow-x-auto">
         <table className="seri-table">
-          <thead><tr><th>Who</th><th>Type</th><th>From</th><th>Until</th><th>Reason</th><th></th></tr></thead>
+          <thead><tr><th>Who</th><th>Type</th><th>From</th><th>Until</th><th>Reason</th>{canCancel && <th></th>}</tr></thead>
           <tbody>
             {rows.map((p) => (
               <tr key={p.id}>
@@ -69,11 +69,15 @@ Why is it resuming?`, "Reporting resumed");
                 <td>{p.from_month}</td>
                 <td>{p.to_month}</td>
                 <td>{p.reason_label}{p.remarks ? ` — ${p.remarks}` : ""}</td>
-                <td>
-                  <button className="btn-secondary text-xs px-2 py-1" onClick={() => cancel(p)}>
-                    Resume reporting
-                  </button>
-                </td>
+                {/* State Admin sees the list but not the control: the backend refuses SA here
+                    (SA does not edit FIG or farmer records), so the button would only 403. */}
+                {canCancel && (
+                  <td>
+                    <button className="btn-secondary text-xs px-2 py-1" onClick={() => cancel(p)}>
+                      Resume reporting
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -256,7 +260,7 @@ export default function MeetingsPage() {
   return (
     <div>
       {isSA && <ResubmissionRequests />}
-      <DormancyList month={month} />
+      <DormancyList month={month} canCancel={user?.role === "DISTRICT_ADMIN"} />
       <div className="flex items-center justify-between mb-5">
         <div>
           <h1 className="font-heading text-3xl font-extrabold">Monthly submission status</h1>

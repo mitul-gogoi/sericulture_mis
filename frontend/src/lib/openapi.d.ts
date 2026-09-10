@@ -987,6 +987,76 @@ export interface paths {
         patch: operations["toggle_conversion_standard_api_master_conversion_standards__cs_id__active_patch"];
         trace?: never;
     };
+    "/api/master/crop-seasons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Crop Seasons */
+        get: operations["list_crop_seasons_api_master_crop_seasons_get"];
+        put?: never;
+        /** Create Crop Season */
+        post: operations["create_crop_season_api_master_crop_seasons_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/master/crop-seasons/{season_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Crop Season */
+        delete: operations["delete_crop_season_api_master_crop_seasons__season_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Crop Season */
+        patch: operations["update_crop_season_api_master_crop_seasons__season_id__patch"];
+        trace?: never;
+    };
+    "/api/master/crop-seasons/{season_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Crop Season Usage */
+        get: operations["crop_season_usage_api_master_crop_seasons__season_id__usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/master/crop-seasons/{season_id}/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Toggle Crop Season */
+        patch: operations["toggle_crop_season_api_master_crop_seasons__season_id__active_patch"];
+        trace?: never;
+    };
     "/api/master/asset-types": {
         parameters: {
             query?: never;
@@ -2390,6 +2460,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/reports/supply-forecast": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Supply Forecast Endpoint
+         * @description What is coming, and roughly when — the forward view an FPC needs to find buyers.
+         *
+         *     District Admin is pinned to the district they are acting as; State Admin sees everything.
+         */
+        get: operations["supply_forecast_endpoint_api_reports_supply_forecast_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reports/activity-onboarding": {
         parameters: {
             query?: never;
@@ -2888,6 +2980,140 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crop-lots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Crop Lots */
+        get: operations["list_crop_lots_api_crop_lots_get"];
+        put?: never;
+        /** Create Crop Lot */
+        post: operations["create_crop_lot_api_crop_lots_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crop-lots/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Crop Lot Options
+         * @description What the crop line in the submission form needs: this farmer's open lots for this
+         *     activity, plus a sensible default season and input product if they want to start a new one.
+         *
+         *     `seasons` empty means the silk type has no crop calendar configured yet (Eri and Mulberry
+         *     today) — the form then hides the crop line entirely and the farmer submits as before.
+         */
+        get: operations["crop_lot_options_api_crop_lots_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crop-lots/{lot_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Crop Lot */
+        get: operations["get_crop_lot_api_crop_lots__lot_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Crop Lot */
+        patch: operations["update_crop_lot_api_crop_lots__lot_id__patch"];
+        trace?: never;
+    };
+    "/api/submission-pauses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Pauses
+         * @description Who is currently dormant. This is the District Admin's override surface, and the only
+         *     place a solo farmer's dormancy is visible at all — the monthly grid lists FIGs, not
+         *     individual farmers.
+         */
+        get: operations["list_pauses_api_submission_pauses_get"];
+        put?: never;
+        /** Declare Pause */
+        post: operations["declare_pause_api_submission_pauses_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/submission-pauses/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My Pauses */
+        get: operations["my_pauses_api_submission_pauses_mine_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/submission-pauses/reason-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reason Codes */
+        get: operations["reason_codes_api_submission_pauses_reason_codes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/submission-pauses/{pause_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Pause */
+        post: operations["cancel_pause_api_submission_pauses__pause_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api": {
         parameters: {
             query?: never;
@@ -3233,6 +3459,66 @@ export interface components {
             output_min_qty: number;
             /** Output Max Qty */
             output_max_qty: number;
+            /** Is Active */
+            is_active?: boolean | null;
+        };
+        /** CropLotIn */
+        CropLotIn: {
+            /** Farmer Id */
+            farmer_id: string;
+            /** Activity Id */
+            activity_id: string;
+            /** Crop Season Id */
+            crop_season_id?: string | null;
+            /** Crop Year */
+            crop_year?: number | null;
+            /** Start Date */
+            start_date?: string | null;
+            /** Input Qty */
+            input_qty?: number | null;
+            /** Input Product Id */
+            input_product_id?: string | null;
+            /** Land Id */
+            land_id?: string | null;
+            /** Status */
+            status?: string | null;
+            /** Remarks */
+            remarks?: string | null;
+        };
+        /** CropLotUpdateIn */
+        CropLotUpdateIn: {
+            /** Start Date */
+            start_date?: string | null;
+            /** Input Qty */
+            input_qty?: number | null;
+            /** Input Product Id */
+            input_product_id?: string | null;
+            /** Land Id */
+            land_id?: string | null;
+            /** Expected Harvest Date */
+            expected_harvest_date?: string | null;
+            /** Status */
+            status?: string | null;
+            /** Remarks */
+            remarks?: string | null;
+        };
+        /** CropSeasonIn */
+        CropSeasonIn: {
+            /** Silk Type Id */
+            silk_type_id: string;
+            /** Season Name */
+            season_name: string;
+            /**
+             * Sequence
+             * @default 0
+             */
+            sequence: number;
+            /** Typical Start Month */
+            typical_start_month?: number | null;
+            /** Typical End Month */
+            typical_end_month?: number | null;
+            /** Typical Cycle Days */
+            typical_cycle_days?: number | null;
             /** Is Active */
             is_active?: boolean | null;
         };
@@ -3866,6 +4152,26 @@ export interface components {
             details: string;
             /** Attachment Path */
             attachment_path?: string | null;
+        };
+        /** PauseCancelIn */
+        PauseCancelIn: {
+            /** Cancel Reason */
+            cancel_reason: string;
+        };
+        /** PauseIn */
+        PauseIn: {
+            /** Owner Type */
+            owner_type: string;
+            /** Owner Id */
+            owner_id: string;
+            /** From Month */
+            from_month: string;
+            /** To Month */
+            to_month: string;
+            /** Reason Code */
+            reason_code: string;
+            /** Remarks */
+            remarks?: string | null;
         };
         /** PresidentSetIn */
         PresidentSetIn: {
@@ -7074,6 +7380,203 @@ export interface operations {
             };
         };
     };
+    list_crop_seasons_api_master_crop_seasons_get: {
+        parameters: {
+            query?: {
+                silk_type_id?: string | null;
+                all?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_crop_season_api_master_crop_seasons_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CropSeasonIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_crop_season_api_master_crop_seasons__season_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                season_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_crop_season_api_master_crop_seasons__season_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                season_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CropSeasonIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    crop_season_usage_api_master_crop_seasons__season_id__usage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                season_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    toggle_crop_season_api_master_crop_seasons__season_id__active_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                season_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActiveToggleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_asset_types_api_master_asset_types_get: {
         parameters: {
             query?: {
@@ -10182,6 +10685,39 @@ export interface operations {
             };
         };
     };
+    supply_forecast_endpoint_api_reports_supply_forecast_get: {
+        parameters: {
+            query: {
+                from_month: string;
+                to_month: string;
+                silk_type_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     activity_onboarding_api_reports_activity_onboarding_get: {
         parameters: {
             query?: {
@@ -11216,6 +11752,314 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MeetingCorrectionRejectIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_crop_lots_api_crop_lots_get: {
+        parameters: {
+            query?: {
+                farmer_id?: string | null;
+                activity_id?: string | null;
+                status?: string | null;
+                open_only?: boolean;
+                page?: number | null;
+                page_size?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_crop_lot_api_crop_lots_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CropLotIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    crop_lot_options_api_crop_lots_options_get: {
+        parameters: {
+            query: {
+                farmer_id: string;
+                activity_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_crop_lot_api_crop_lots__lot_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_crop_lot_api_crop_lots__lot_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CropLotUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_pauses_api_submission_pauses_get: {
+        parameters: {
+            query?: {
+                month?: string | null;
+                owner_type?: string | null;
+                active_only?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    declare_pause_api_submission_pauses_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PauseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_pauses_api_submission_pauses_mine_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    reason_codes_api_submission_pauses_reason_codes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    cancel_pause_api_submission_pauses__pause_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pause_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PauseCancelIn"];
             };
         };
         responses: {

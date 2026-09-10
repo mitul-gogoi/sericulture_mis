@@ -81,6 +81,25 @@ export interface CropSeason {
   is_active: boolean;
 }
 
+export interface SupplyForecastRow {
+  month: string; product_id: string; product_name: string;
+  unit_of_measure: string | null; silk_type_name: string | null;
+  // in_rearing (nearly banked) | planned (a farmer's stated intent) | last_year (capacity proxy).
+  // Kept apart rather than summed: merging them hides exactly what a buyer needs to judge.
+  tier: "in_rearing" | "planned" | "last_year";
+  tier_label: string; confidence: string;
+  min: number; max: number; lots: number;
+}
+
+export interface SupplyForecast {
+  from_month: string; to_month: string; months: string[];
+  rows: SupplyForecastRow[];
+  by_fig: { fig_id: string; fig_name: string | null; product_id: string;
+            product_name: string; unit_of_measure: string | null;
+            min: number; max: number }[];
+  tiers: { key: string; label: string; confidence: string }[];
+}
+
 export interface CropLot {
   id: string; lot_code: string;
   // Derived server-side, never stored: "SERI-LOT-000147 · Muga · Jethua 2026 · Nabajyoti Deka".

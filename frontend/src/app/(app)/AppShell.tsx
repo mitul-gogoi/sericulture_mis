@@ -12,7 +12,7 @@ import {
   CaretDown, CaretRight, Stack, MapPin, Buildings, Users as UsersIco, Star,
   Butterfly, FlowArrow, Package, TreeStructure, Warning,
   ArrowsDownUp, Compass, Tag, Wrench, List, X, Key,
-  IdentificationBadge, Plant,
+  IdentificationBadge, Plant, TrendUp,
 } from "@phosphor-icons/react";
 import type { Role } from "@/lib/types";
 import { ChangePasswordModal } from "@/components/ChangePasswordModal";
@@ -51,6 +51,7 @@ const SA_MENU: NavGroup[] = [
   ]},
   { group: "Meetings & Yield", collapsible: true, items: [
     { href: "/crop-lots", label: "Crops", icon: Plant },
+    { href: "/reports/supply-pipeline", label: "Supply Pipeline", icon: TrendUp },
     { href: "/meetings", label: "Monthly Submission Status", icon: Calendar },
     { href: "/farmer-submissions", label: "Individual Farmer Submissions", icon: ListChecks },
     { href: "/yields", label: "Yield Reports", icon: ListChecks },
@@ -80,6 +81,7 @@ const DA_MENU: NavGroup[] = [
   ]},
   { group: "Meetings & Yield", collapsible: true, items: [
     { href: "/crop-lots", label: "Crops", icon: Plant },
+    { href: "/reports/supply-pipeline", label: "Supply Pipeline", icon: TrendUp },
     { href: "/meetings", label: "Monthly Submission Status", icon: Calendar },
     { href: "/farmer-submissions", label: "Individual Farmer Submissions", icon: ListChecks },
     { href: "/yields", label: "Yield View (read-only)", icon: ListChecks },

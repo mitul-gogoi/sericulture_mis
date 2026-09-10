@@ -9,7 +9,7 @@ from ._common import _uuid, _now
 __all__ = [
     "Meeting", "Attendance", "Yield_", "ByproductEntry", "YieldInputEntry", "Stock", "MeetingCorrection",
     "FarmerSubmission", "FarmerSubmissionCorrection", "FarmerDraftEntry", "CropLot",
-    "SubmissionPause",
+    "SubmissionPause", "ForecastSnapshot",
 ]
 
 
@@ -332,3 +332,27 @@ class SubmissionPause(SQLModel, table=True):
         Index("ix_submission_pauses_owner", "owner_type", "owner_id"),
         Index("ix_submission_pauses_window", "from_month", "to_month"),
     )
+
+
+class ForecastSnapshot(SQLModel, table=True):
+    """What a crop was expected to yield, as of a given day.
+
+    Written periodically rather than overwriting the lot's estimate, because accuracy history
+    cannot be reconstructed after the fact -- once a crop is harvested, what anyone believed
+    about it eight weeks earlier is gone unless it was written down at the time.
+
+    That history is what eventually lets an FPC say "our eight-week forecast has landed within
+    6% for the last five crops", which is the difference between a projection and something a
+    purchase commitment can rest on. Cheap now; impossible later.
+    """
+    __tablename__ = "forecast_snapshots"
+    id: str = Field(default_factory=_uuid, primary_key=True)
+    taken_on: date = Field(index=True)
+    crop_lot_id: str = Field(foreign_key="crop_lots.id", index=True)
+    expected_harvest_date: Optional[date] = None
+    expected_output_qty: Optional[Decimal] = Field(default=None, max_digits=14, decimal_places=2)
+    input_qty: Optional[float] = None
+    status: str = Field(max_length=20)
+    created_at: datetime = Field(default_factory=_now)
+    # One snapshot per lot per day: re-running the job is then harmless.
+    __table_args__ = (UniqueConstraint("crop_lot_id", "taken_on"),)
