@@ -149,19 +149,31 @@ log "5/6  Checking the built images for a leaked backend URL"
 check_image() {
   local img="$1"
   local bad
+  # Everything under /app is scanned except package.json, which legitimately carries a
+  # local URL in its `types:gen` script and never executes in the container -- it is only
+  # present because Next.js copies it into the standalone output. Excluding it by name
+  # rather than narrowing to .next/ keeps the net over node_modules, public/ and server.js.
+  #
   # MSYS_NO_PATHCONV inline: the /app paths below are inside the container, and Git Bash
   # would otherwise be free to rewrite them into C:\app.
   bad="$(MSYS_NO_PATHCONV=1 docker run --rm --entrypoint sh "$img" -c '
-      grep -rlE "127\.0\.0\.1:8001|localhost:8001" /app 2>/dev/null | head -5
+      grep -rlE "127\.0\.0\.1:8001|localhost:8001" /app 2>/dev/null \
+        | grep -v "^/app/package\.json$" | head -5
       find /app -maxdepth 3 -name ".env*" 2>/dev/null | head -5
     ' || true)"
   if [[ -n "$bad" ]]; then
-    printf '%s\n' "$bad" | sed 's/^/       /'
+    echo "       offending files:"
+    printf '%s\n' "$bad" | sed 's/^/         /'
+    # Show the actual lines too -- a bare filename is not enough to tell a real bake from
+    # an inert reference, which is exactly the call you have to make in a hurry here.
+    MSYS_NO_PATHCONV=1 docker run --rm --entrypoint sh "$img" -c \
+      'grep -rnE "127\.0\.0\.1:8001|localhost:8001" /app 2>/dev/null \
+         | grep -v "^/app/package\.json:" | head -5' 2>/dev/null | cut -c1-160 | sed 's/^/         /' || true
     die "${img} contains a hardcoded local backend URL or an .env file — NOT shipping.
        Check frontend/.dockerignore still lists .env and .env.* , and that the build
        was passed --build-arg NEXT_PUBLIC_BACKEND_URL= (empty)."
   fi
-  echo "     ${img}: clean (no 127.0.0.1:8001, no localhost:8001, no .env*)"
+  echo "     ${img}: clean (no baked 127.0.0.1:8001 or localhost:8001, no .env*)"
 }
 if [[ "$BUILD_BACKEND"  -eq 1 ]]; then check_image seri-backend:latest;  fi
 if [[ "$BUILD_FRONTEND" -eq 1 ]]; then check_image seri-frontend:latest; fi
