@@ -29,10 +29,22 @@ For day-to-day local development instead, see `CLAUDE.md`.
    [ .194  PostgreSQL + PostGIS ]
 ```
 
-**There is no staging environment.** Your own laptop is the reproduction environment: pull
-production data down with `sync_prod_to_local.py` and run the *same* `docker-compose.prod.yml`
-stack locally. See Part 10 — that habit is what replaces staging, and it only works if you
-use Docker locally rather than `yarn dev`.
+> **As actually deployed today, two details differ from the table above** — Parts 3–8 below
+> describe the intended build; this is what is running:
+>
+> | | Planned | Actual on `.193` |
+> |---|---|---|
+> | Repo directory | `/opt/sericulture` | **`/opt/sericulture/app`** |
+> | Compose file | `docker-compose.prod.yml` | **`docker-compose.deploy.yml`** (IP-only, HTTP, no certificate yet) |
+> | Internet | assumed | **none** — see Part 11's offline route |
+>
+> `deploy.sh` works this out for itself by asking the running container which compose file
+> brought it up, so it is right either way. Hand-typed commands are not — hence the paths
+> used in Part 11, Finding logs and Day-to-day below.
+
+**There is no staging environment.** Your own laptop is the reproduction environment: run the
+*same* Docker stack locally rather than `yarn dev`, against production's schema (or, only when
+you genuinely need real rows, its data). See Part 10 — that habit is what replaces staging.
 
 ---
 
@@ -598,37 +610,119 @@ docker compose -f docker-compose.prod.yml up --build
 `yarn dev` has no Caddy, no reverse proxy, no container networking and no TLS. Bugs caused
 by any of those — and in this project that has been most of them — will not appear.
 
-**Rule 2 — test migrations locally before deploying them.** The backend runs
+**Rule 2 — rehearse migrations before deploying them.** The backend runs
 `alembic upgrade head` automatically at startup. Rolling the code back does **not** roll a
-migration back. So for any change that adds a file under `backend/alembic/versions/`:
-sync production data down, run the migration locally, confirm it works, and only then
-deploy. `deploy.sh` will stop and ask you to confirm you have done this.
+migration back. So for any change that adds a file under `backend/alembic/versions/`,
+rehearse it first. `deploy.sh` will stop and ask you to confirm you have.
 
-Your local `.env` must use the **same `AADHAAR_SECRET_KEY`** as production, or every synced
-Aadhaar is unreadable. That also means your laptop holds real citizen data — keep full-disk
-encryption on and delete old dumps rather than letting them accumulate.
+Rehearse against production's **schema**, not its data. A schema dump reads the catalogue,
+not the tables, so no farmer name, mobile, bank detail or Aadhaar ciphertext leaves the
+server — and you still start from the exact schema production is actually on, which a
+blank-database run does not prove. That distinction is not theoretical: `--autogenerate`
+has previously proposed dropping three `NOT NULL` constraints and rewriting five indexes
+that existed only in production's real schema.
+
+On the App Server, dump the schema (the password comes out of `backend/.env.docker`, the
+same way `deploy.sh` reads it):
+
+```bash
+cd /opt/sericulture/app
+DB_URL="$(grep -E '^DATABASE_URL=' backend/.env.docker | head -1 | cut -d= -f2-)"
+_rest="${DB_URL#*://}"; _userinfo="${_rest%@*}"; DB_PASS="${_userinfo#*:}"
+mkdir -p ~/deploy-staging
+docker run --rm -e PGPASSWORD="$DB_PASS" -v "$HOME/deploy-staging:/out" postgis/postgis:17-3.4 \
+  pg_dump "postgresql://seri_app@192.168.18.194:5432/sericulture_mis" \
+  --schema-only --no-owner --no-acl -f /out/prod_schema.sql
+grep -c '^COPY ' ~/deploy-staging/prod_schema.sql   # must be 0 — proof it carries no rows
+```
+
+Then on the laptop, restore it into a **throwaway** database — not over your own
+`sericulture_mis`, which holds the dataset your local testing depends on:
+
+```bash
+scp seri@192.168.18.193:~/deploy-staging/prod_schema.sql .
+createdb -U postgres seri_schema_rehearsal
+psql -U postgres -d seri_schema_rehearsal -v ON_ERROR_STOP=1 -f prod_schema.sql
+# A --schema-only dump carries no alembic_version row, so set it to whatever production is on:
+psql -U postgres -d seri_schema_rehearsal \
+  -c "INSERT INTO alembic_version(version_num) VALUES ('<production's version_num>');"
+cd backend && DATABASE_URL="postgresql+psycopg://postgres:postgres@127.0.0.1:5432/seri_schema_rehearsal" \
+  .venv/Scripts/python -m alembic upgrade head
+```
+
+Confirm it reaches the expected head and that any new column is nullable, then clean up on
+**both** ends — `dropdb seri_schema_rehearsal`, and delete `prod_schema.sql` from the laptop
+and from `~/deploy-staging` on the server.
+
+**Note on `sync_prod_to_local.py`:** it exists and works, but it drops and recreates your
+local database and brings real citizen data onto the laptop. Use it only when you genuinely
+need production *data* to reproduce a bug — not for a migration rehearsal, where the schema
+is enough. When you do use it, your local `.env` must carry the **same `AADHAAR_SECRET_KEY`**
+as production or every synced Aadhaar is unreadable, and the laptop then holds real citizen
+data: keep full-disk encryption on and delete the dumps afterwards.
 
 ---
 
 ## Part 11 — Deploying an update
 
+The repo lives at **`/opt/sericulture/app`** on the App Server — that is where `deploy.sh`,
+`docker-compose.deploy.yml` and `backend/.env.docker` are, and `deploy.sh` uses paths
+relative to it, so run it from there and nowhere else.
+
 Once, after the first clone, make the script executable:
 
 ```bash
-chmod +x /opt/sericulture/deploy.sh
+chmod +x /opt/sericulture/app/deploy.sh
 ```
 
-Then, from `/opt/sericulture` on the App Server:
+Whichever route you take below, `deploy.sh` always does the same five things: back up the
+database, archive the running containers' logs, tag the running images `:previous`, update
+the code, and start — then wait for the API to answer. If the change contains a migration it
+stops and asks you to confirm you rehearsed it (Part 10).
+
+### If the server has internet
+
+From `/opt/sericulture/app`:
 
 ```bash
 ./deploy.sh
 ```
 
-It backs up the database, tags the running images as `:previous`, pulls, rebuilds, and waits
-for the API to answer. If the change contains a migration it stops and asks you to confirm
-you tested it locally first.
+### If the server has no internet — the SDC case today
 
-If a deploy goes wrong:
+The SDC app server cannot reach github.com, Docker Hub, PyPI or npm, so `git pull` and
+`docker compose up --build` both fail. Run **`ship.sh` from the repo root on your laptop**,
+with the VPN connected, and it handles the whole thing:
+
+```bash
+./ship.sh --deploy
+```
+
+It refuses to run on a dirty tree or an unpushed commit, works out which images actually
+need rebuilding by diffing against the commit the server is on, builds them for
+`linux/amd64`, **verifies the built images contain no leaked backend URL or `.env` file**,
+ships the code as a git bundle and the images as gzipped tars into `~/deploy-staging`, then
+runs `deploy.sh --offline --yes` over SSH.
+
+Drop `--deploy` to stage everything without deploying, then run it yourself when ready:
+
+```bash
+ssh seri@192.168.18.193 'cd /opt/sericulture/app && bash ~/deploy-staging/deploy.sh --offline --yes'
+```
+
+Three things about this route that are not obvious:
+
+- **`--offline` changes only steps 3 and 4.** The backup, the log archive, the `:previous`
+  tagging and the health check are the same as online. Do not hand-run the transfer and skip
+  the script — those safety steps are the reason it exists.
+- **`--no-build` is mandatory** and `deploy.sh` passes it. The compose file still declares
+  `build:` for both services, so a bare `docker compose up -d` on that box tries to build,
+  cannot reach PyPI or npm, and fails *after* the images have already been swapped.
+- **`ship.sh` runs its own copy of `deploy.sh`** from `~/deploy-staging`, not the one in the
+  working tree, so the script always matches the images it is loading. The git merge inside
+  the run brings the same file into the working tree for next time.
+
+### If a deploy goes wrong
 
 ```bash
 ./deploy.sh --rollback
@@ -644,7 +738,7 @@ Rehearse this once, deliberately, before you need it.
 
 ## Part 12 — Verify
 
-- `docker compose -f docker-compose.prod.yml ps` on `.193` — all three services `Up`.
+- `docker compose -f docker-compose.deploy.yml ps` in `/opt/sericulture/app` on `.193` — all three services `Up`.
 - `docker compose -f docker-compose.db.yml ps` on `.194` — `seri-db` `Up` and healthy.
 - `https://silkmis.assam.gov.in` loads with a padlock and no certificate warning.
 - Log in as the State Admin created in Part 9b, and **change the password immediately**.
@@ -669,7 +763,7 @@ Two places to look:
 **Live — the current containers:**
 
 ```bash
-ssh seri-app "cd /opt/sericulture && docker compose -f docker-compose.prod.yml logs --timestamps --tail=200 backend"
+ssh seri-app "cd /opt/sericulture/app && docker compose -f docker-compose.deploy.yml logs --timestamps --tail=200 backend"
 ```
 
 **History — archived at each deploy:**
@@ -694,7 +788,7 @@ also holds the uploads volume).
 > `deploy.sh` deliberately never calls it — use `restart` if you need to bounce a service:
 >
 > ```bash
-> ssh seri-app "cd /opt/sericulture && docker compose -f docker-compose.prod.yml restart backend"
+> ssh seri-app "cd /opt/sericulture/app && docker compose -f docker-compose.deploy.yml restart backend"
 > ```
 
 Two gaps to be aware of, deferred deliberately: there is **no error tracking** (a 500 produces a
@@ -706,11 +800,11 @@ If diagnosing production becomes routine, error tracking is the higher-value of 
 ## Day-to-day
 
 ```bash
-ssh seri-app "cd /opt/sericulture && docker compose -f docker-compose.prod.yml ps"
+ssh seri-app "cd /opt/sericulture/app && docker compose -f docker-compose.deploy.yml ps"
 ```
 
 ```bash
-ssh seri-app "cd /opt/sericulture && docker compose -f docker-compose.prod.yml logs -f backend"
+ssh seri-app "cd /opt/sericulture/app && docker compose -f docker-compose.deploy.yml logs -f backend"
 ```
 
 ```bash

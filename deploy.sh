@@ -6,7 +6,16 @@
 #   ./deploy.sh            deploy the current master
 #   ./deploy.sh --yes      same, but do not stop to ask about a migration (needed when
 #                          running over `ssh host ./deploy.sh`, where there is no terminal)
+#   ./deploy.sh --offline  the SDC server has NO internet: take the code from a git bundle
+#                          and the images from tars, both staged in ~/deploy-staging by
+#                          ship.sh on the laptop. Composes with --yes.
 #   ./deploy.sh --rollback go back to the previously deployed images
+#
+# Why --offline exists: this server cannot reach github.com, Docker Hub, PyPI or npm, so
+# exactly two of the five steps below cannot work as written — step 3 (`git pull`) and
+# step 4 (`--build`). Everything else — the backup, the log archive, the :previous tagging,
+# the health check and the rollback path — works offline already and must NOT be skipped
+# just because the transport changed. So --offline swaps those two steps and nothing else.
 #
 # There is no staging environment, so every deploy is a production deploy. The whole
 # point of this script is that the two safety steps — back up the database, and tag the
@@ -14,8 +23,8 @@
 #
 # What it CANNOT undo: an Alembic migration that has already altered the schema. Rolling
 # the images back does not roll the schema back. That is why the database dump in step 1
-# exists, and why the rule is to run any new migration against a local restore of
-# production data BEFORE deploying it. See DEPLOY.md Part 10.
+# exists, and why the rule is to rehearse any new migration against a local restore of
+# production's SCHEMA before deploying it. See DEPLOY.md Part 10.
 set -euo pipefail
 
 # Which compose file? Ask the running container rather than assuming. The stack on the
@@ -38,6 +47,7 @@ DB_NAME="sericulture_mis"
 DB_USER="seri_app"
 BACKUP_DIR="${HOME}/backups"
 LOG_DIR="${HOME}/logs"
+STAGING_DIR="${HOME}/deploy-staging"   # where ship.sh drops the bundle and the image tars
 IMAGES=(seri-backend seri-frontend)
 
 log() { printf '\n\033[1;32m==>\033[0m %s\n' "$*"; }
@@ -47,9 +57,17 @@ die() { printf '\n\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 log "Using compose file: ${COMPOSE_FILE}"
 
 ASSUME_YES=0
+OFFLINE=0
 for arg in "$@"; do
-  [[ "$arg" == "--yes" ]] && ASSUME_YES=1
+  [[ "$arg" == "--yes"     ]] && ASSUME_YES=1
+  [[ "$arg" == "--offline" ]] && OFFLINE=1
 done
+# An `if` rather than `[[ ]] && log ...`: the one-liner form leaves the script's exit
+# status at 1 whenever OFFLINE is 0, which is a trap waiting for the next person who moves
+# it to the end of a function under `set -e`.
+if [[ "$OFFLINE" -eq 1 ]]; then
+  log "Offline mode: code from a git bundle, images from tars in ${STAGING_DIR}"
+fi
 
 # ---------------------------------------------------------------- rollback
 if [[ "${1:-}" == "--rollback" ]]; then
@@ -129,7 +147,22 @@ done
 # ---------------------------------------------------------------- 3. pull code
 log "3/5  Fetching the latest code"
 BEFORE="$(git rev-parse --short HEAD)"
-git pull --ff-only
+if [[ "$OFFLINE" -eq 1 ]]; then
+  # A git bundle is a single file holding real commits, so the history stays honest and
+  # `origin` keeps pointing at GitHub for whenever this box does get a network. Fetching
+  # FROM the bundle rather than repointing the remote means no git config is mutated.
+  BUNDLE="${STAGING_DIR}/update.bundle"
+  [[ -f "$BUNDLE" ]] || die "no ${BUNDLE} — run ship.sh from the laptop first"
+  git bundle verify "$BUNDLE" >/dev/null 2>&1 \
+    || die "${BUNDLE} is not a valid bundle, or its base commit is missing from this repo"
+  git fetch "$BUNDLE" master
+  # --ff-only, never a merge commit: if this is not a fast-forward the server has diverged
+  # and that needs a human, not an automatic merge on a production box.
+  git merge --ff-only FETCH_HEAD \
+    || die "not a fast-forward — the server's history has diverged from the bundle"
+else
+  git pull --ff-only
+fi
 AFTER="$(git rev-parse --short HEAD)"
 echo "     ${BEFORE} -> ${AFTER}"
 if git diff --name-only "${BEFORE}" "${AFTER}" | grep -q '^backend/alembic/versions/'; then
@@ -145,14 +178,41 @@ if git diff --name-only "${BEFORE}" "${AFTER}" | grep -q '^backend/alembic/versi
     die "this deploy contains a migration and there is no terminal to confirm on.
        Test it locally first (DEPLOY.md Part 10), then re-run:  ./deploy.sh --yes"
   else
-    read -r -p "     Have you already tested it against a local restore of production data? [y/N] " ok
+    read -r -p "     Have you already rehearsed it against a local restore of production's schema? [y/N] " ok
     [[ "$ok" == "y" || "$ok" == "Y" ]] || die "stopping — test the migration locally first (DEPLOY.md Part 10)"
   fi
 fi
 
 # ---------------------------------------------------------------- 4. build + start
 log "4/5  Building and starting"
-$COMPOSE up -d --build
+if [[ "$OFFLINE" -eq 1 ]]; then
+  shopt -s nullglob
+  TARS=("${STAGING_DIR}"/*.tar.gz)
+  shopt -u nullglob
+  if [[ "${#TARS[@]}" -eq 0 ]]; then
+    # Not an error: ship.sh only rebuilds what changed, so a commit touching neither
+    # backend/ nor frontend/ runtime code legitimately ships code with no new image.
+    echo "     no image tars staged — the running images already match this commit"
+  else
+    for tar in "${TARS[@]}"; do
+      echo "     loading $(basename "$tar") ($(du -h "$tar" | cut -f1))"
+      gunzip -c "$tar" | docker load
+    done
+  fi
+  # --no-build is NOT optional. The compose file still declares build: for both services,
+  # so a bare `up -d` on this box tries to build, cannot reach PyPI/npm, and fails after
+  # the images have already been swapped -- a confusing half-deployed state.
+  $COMPOSE up -d --no-build
+  # Delete the tars only now, after a successful start. Rollback needs :previous (tagged
+  # in step 2), not these archives, and 300MB per deploy would accumulate. The bundle is
+  # a few KB and is kept as a record of what was shipped.
+  if [[ "${#TARS[@]}" -gt 0 ]]; then
+    rm -f "${TARS[@]}"
+    echo "     removed the staged image tars"
+  fi
+else
+  $COMPOSE up -d --build
+fi
 
 # ---------------------------------------------------------------- 5. verify
 log "5/5  Waiting for the backend to come up"

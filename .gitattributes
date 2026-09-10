@@ -1,0 +1,4 @@
+# Shell scripts run on Linux servers. core.autocrlf=true on a Windows checkout would give
+# them CRLF line endings, and bash on the server then fails with $'\r': command not found -
+# an error that names no useful cause. Pin them to LF regardless of anyone's git config.
+*.sh text eol=lf
