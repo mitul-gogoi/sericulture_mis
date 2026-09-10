@@ -19,6 +19,7 @@ from app.seed import seed_all
 from app.routers import (
     auth, master, farmers, figs, meetings, lands, schemes, trainings,
     notifications, reports, users, upload, analytics, stock, assets, farmer_submissions,
+    crop_lots,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -34,7 +35,7 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 for r in [auth.router, master.router, farmers.router, figs.router, meetings.router,
           lands.router, schemes.router, trainings.router, notifications.router,
           reports.router, users.router, upload.router, analytics.router, stock.router,
-          assets.router, farmer_submissions.router]:
+          assets.router, farmer_submissions.router, crop_lots.router]:
     app.include_router(r, prefix="/api")
 
 

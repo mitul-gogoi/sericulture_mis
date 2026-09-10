@@ -9,9 +9,14 @@ import { toast } from "sonner";
 import type { Farmer, Scheme, StapOptions, LossReason, Stock, FarmerSubmissionDetail, SilkTypeActivityProduct } from "@/lib/types";
 import { OutputsTable, OutputsState } from "@/components/OutputsTable";
 import { InputsTable, InputRowState } from "@/components/InputsTable";
+import { CropLine } from "@/components/CropLine";
 
 /** One activity: inputs captured once, and a row per output keyed by its STAP id. */
-type ActivityState = { outputs: OutputsState; inputs: InputRowState };
+type ActivityState = {
+  outputs: OutputsState; inputs: InputRowState;
+  // Which crop these figures belong to; null when the silk type has no crop calendar yet.
+  crop_lot_id?: string | null; harvest_date?: string | null;
+};
 function emptyActivity(): ActivityState { return { outputs: {}, inputs: {} }; }
 
 function currentMonth() { return new Date().toISOString().slice(0, 7); }
@@ -106,6 +111,15 @@ export default function FarmerSubmitPage() {
     return m;
   }, [stockRows]);
 
+  /** Activity-level fields that are not per-output: which crop, and when it was harvested. */
+  function setActivityField(activityId: string, field: "crop_lot_id" | "harvest_date",
+                            val: string | null) {
+    setEntries((prev) => ({
+      ...prev,
+      [activityId]: { ...(prev[activityId] || emptyActivity()), [field]: val },
+    }));
+  }
+
   function getEntry(activityId: string): ActivityState { return entries[activityId] || emptyActivity(); }
   function updateOutput(activityId: string, stapId: string, field: string, val: string) {
     const a = getEntry(activityId);
@@ -140,7 +154,8 @@ export default function FarmerSubmitPage() {
           : (inputs.length > 0 && opts?.outputs.length ? [[opts.outputs[0].stap_id, {}] as [string, typeof v.outputs[string]]] : []);
         rows.forEach(([stapId, o], idx) => {
           entriesArr.push({
-            stap_id: stapId, planned: o.planned, actual: o.actual, next_plan: o.next_plan, stock: o.stock,
+            stap_id: stapId, crop_lot_id: v.crop_lot_id || null, harvest_date: v.harvest_date || null,
+            planned: o.planned, actual: o.actual, next_plan: o.next_plan, stock: o.stock,
             sold_qty: o.sold_qty, sold_rate: o.sold_rate, loss_reason_id: o.loss_reason_id || null,
             byproducts: [], inputs: idx === 0 ? inputs : [],
           });
@@ -197,6 +212,17 @@ export default function FarmerSubmitPage() {
                 <div className="flex items-center gap-2 mb-2">
                   <span className="font-semibold text-sm">{act.activity_name}</span>
                 </div>
+                {user?.farmer_id && (
+                  <CropLine
+                    farmerId={user.farmer_id}
+                    activityId={act.activity_id}
+                    activityName={act.activity_name}
+                    value={state.crop_lot_id}
+                    harvestDate={state.harvest_date}
+                    onChange={(lotId) => setActivityField(act.activity_id, "crop_lot_id", lotId)}
+                    onHarvestDateChange={(d) => setActivityField(act.activity_id, "harvest_date", d)}
+                  />
+                )}
                 {!opts ? (
                   <p className="text-sm" style={{ color: "var(--text-muted)" }}>Loading options…</p>
                 ) : (

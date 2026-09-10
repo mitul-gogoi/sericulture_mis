@@ -10,6 +10,7 @@ import type { FigDetail, Yield, ByproductEntry, Scheme, StapOptions, LossReason,
 import FileUpload from "@/components/FileUpload";
 import { OutputsTable, OutputRowState, OutputsState } from "@/components/OutputsTable";
 import { InputsTable, InputRowState } from "@/components/InputsTable";
+import { CropLine } from "@/components/CropLine";
 
 const STEPS = ["Meeting", "Attendance", "Submission", "Review"];
 
@@ -20,6 +21,10 @@ const STEPS = ["Meeting", "Attendance", "Submission", "Review"];
 type ActivityState = {
   outputs: OutputsState;
   inputs: InputRowState;
+  // Which crop these figures belong to. Null is normal: a silk type with no crop seasons
+  // configured has no lot to point at, and those submissions work exactly as before.
+  crop_lot_id?: string | null;
+  harvest_date?: string | null;
 };
 
 function emptyActivity(): ActivityState {
@@ -183,6 +188,10 @@ export default function MonthlySubmissionPage() {
             const activityId = e.activity_id || activityOfStap[e.stap_id];
             if (!activityId) continue;
             const act = farmerEntries[activityId] || (farmerEntries[activityId] = emptyActivity());
+            // Carry the member's own crop choice through — they know which crop they are
+            // reporting on better than the President does. Only if not already set.
+            if (!act.crop_lot_id && e.crop_lot_id) act.crop_lot_id = e.crop_lot_id as string;
+            if (!act.harvest_date && e.harvest_date) act.harvest_date = e.harvest_date as string;
             // Never clobber a figure the FIG President has already typed for this output.
             if (act.outputs[e.stap_id]) continue;
             act.outputs[e.stap_id] = {
@@ -327,6 +336,18 @@ export default function MonthlySubmissionPage() {
     });
   }
 
+  /** Activity-level fields that are not per-output: which crop, and when it was harvested. */
+  function setActivityField(farmerId: string, activityId: string,
+                            field: "crop_lot_id" | "harvest_date", val: string | null) {
+    setEntries((prev) => {
+      const act = prev[farmerId]?.[activityId] || emptyActivity();
+      return {
+        ...prev,
+        [farmerId]: { ...prev[farmerId], [activityId]: { ...act, [field]: val } },
+      };
+    });
+  }
+
   /** The activity's inputs -- captured once, however many products it produces. */
   function updateInput(farmerId: string, activityId: string, productId: string, field: string, val: string) {
     setEntries((prev) => {
@@ -397,6 +418,8 @@ export default function MonthlySubmissionPage() {
           rows.forEach(([stapId, o], idx) => {
             entriesArr.push({
               farmer_id: farmerId, stap_id: stapId,
+              crop_lot_id: act.crop_lot_id || null,
+              harvest_date: act.harvest_date || null,
               planned: o.planned, actual: o.actual, next_plan: o.next_plan, stock: o.stock,
               sold_qty: o.sold_qty, sold_rate: o.sold_rate, loss_reason_id: o.loss_reason_id || null,
               byproducts: [],
@@ -542,6 +565,15 @@ export default function MonthlySubmissionPage() {
                             <div className="flex items-center gap-2 mb-2">
                               <span className="font-semibold text-sm">{act.activity_name}</span>
                             </div>
+                            <CropLine
+                              farmerId={m.farmer_id}
+                              activityId={act.activity_id}
+                              activityName={act.activity_name}
+                              value={state.crop_lot_id}
+                              harvestDate={state.harvest_date}
+                              onChange={(lotId) => setActivityField(m.farmer_id, act.activity_id, "crop_lot_id", lotId)}
+                              onHarvestDateChange={(d) => setActivityField(m.farmer_id, act.activity_id, "harvest_date", d)}
+                            />
                             {!opts ? (
                               <p className="text-sm" style={{ color: "var(--text-muted)" }}>Loading options…</p>
                             ) : (

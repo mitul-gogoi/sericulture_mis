@@ -12,7 +12,7 @@ import {
   CaretDown, CaretRight, Stack, MapPin, Buildings, Users as UsersIco, Star,
   Butterfly, FlowArrow, Package, TreeStructure, Warning,
   ArrowsDownUp, Compass, Tag, Wrench, List, X, Key,
-  IdentificationBadge,
+  IdentificationBadge, Plant,
 } from "@phosphor-icons/react";
 import type { Role } from "@/lib/types";
 import { ChangePasswordModal } from "@/components/ChangePasswordModal";
@@ -50,6 +50,7 @@ const SA_MENU: NavGroup[] = [
     { href: "/figs", label: "FIG Management", icon: UsersThree },
   ]},
   { group: "Meetings & Yield", collapsible: true, items: [
+    { href: "/crop-lots", label: "Crops", icon: Plant },
     { href: "/meetings", label: "Monthly Submission Status", icon: Calendar },
     { href: "/farmer-submissions", label: "Individual Farmer Submissions", icon: ListChecks },
     { href: "/yields", label: "Yield Reports", icon: ListChecks },
@@ -78,6 +79,7 @@ const DA_MENU: NavGroup[] = [
     { href: "/figs", label: "FIG Management", icon: UsersThree },
   ]},
   { group: "Meetings & Yield", collapsible: true, items: [
+    { href: "/crop-lots", label: "Crops", icon: Plant },
     { href: "/meetings", label: "Monthly Submission Status", icon: Calendar },
     { href: "/farmer-submissions", label: "Individual Farmer Submissions", icon: ListChecks },
     { href: "/yields", label: "Yield View (read-only)", icon: ListChecks },
@@ -95,6 +97,7 @@ const DA_MENU: NavGroup[] = [
 const FP_MENU: NavGroup[] = [
   { group: "Dashboard", items: [{ href: "/dashboard", label: "Dashboard", icon: House }] },
   { group: "Monthly Submission", collapsible: true, items: [
+    { href: "/crop-lots", label: "Crops", icon: Plant },
     { href: "/submission", label: "Submit Monthly Meeting Data", icon: Calendar },
     { href: "/meetings", label: "Submission History", icon: ListChecks },
   ]},
@@ -112,10 +115,12 @@ const FP_MENU: NavGroup[] = [
 // submission), while a solo farmer submits directly and can request a resubmission. See
 // resolveFarmerMenu(), called from the component with a live fig-membership check.
 const FARMER_MENU_SOLO: NavItem[] = [
+  { href: "/crop-lots", label: "My Crops", icon: Plant },
   { href: "/farmer/submit", label: "Submit This Month", icon: Calendar },
   { href: "/farmer/submissions", label: "My Submissions", icon: ListChecks },
 ];
 const FARMER_MENU_FIG_MEMBER: NavItem[] = [
+  { href: "/crop-lots", label: "My Crops", icon: Plant },
   { href: "/farmer/draft", label: "My Draft", icon: Calendar },
   { href: "/farmer/meetings", label: "Submission History", icon: ListChecks },
 ];

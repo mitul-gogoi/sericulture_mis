@@ -81,6 +81,39 @@ export interface CropSeason {
   is_active: boolean;
 }
 
+export interface CropLot {
+  id: string; lot_code: string;
+  // Derived server-side, never stored: "SERI-LOT-000147 · Muga · Jethua 2026 · Nabajyoti Deka".
+  // A season corrected in Master Data must not leave a stale label frozen on the row.
+  label: string;
+  farmer_id: string; farmer_name: string | null; farmer_code: string | null;
+  fig_id: string | null;
+  silk_type_id: string; silk_type_name: string | null;
+  activity_id: string; activity_name: string | null;
+  crop_season_id: string; season_name: string | null; crop_year: number;
+  land_id: string | null;
+  district_id: string; seri_circle_id: string;
+  start_date: string | null;
+  input_qty: number | null;
+  input_product_id: string | null; input_product_name: string | null;
+  input_unit_of_measure: string | null;
+  expected_harvest_date: string | null;
+  expected_output_qty: number | null;
+  status: string; closed_at: string | null; remarks: string | null;
+  created_at: string;
+}
+
+export interface CropLotOptions {
+  silk_type_id: string;
+  // Empty means this silk type has no crop calendar configured yet — the crop line hides
+  // itself entirely and the farmer submits exactly as they did before crop lots existed.
+  seasons: { id: string; season_name: string; sequence: number; typical_cycle_days: number | null }[];
+  suggested_season_id: string | null;
+  suggested_crop_year: number;
+  default_input_product_id: string | null;
+  open_lots: CropLot[];
+}
+
 export interface Farmer {
   id: string; farmer_code: string;
   first_name: string; middle_name?: string | null; last_name: string;

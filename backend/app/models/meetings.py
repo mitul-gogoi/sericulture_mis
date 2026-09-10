@@ -8,7 +8,7 @@ from ._common import _uuid, _now
 
 __all__ = [
     "Meeting", "Attendance", "Yield_", "ByproductEntry", "YieldInputEntry", "Stock", "MeetingCorrection",
-    "FarmerSubmission", "FarmerSubmissionCorrection", "FarmerDraftEntry",
+    "FarmerSubmission", "FarmerSubmissionCorrection", "FarmerDraftEntry", "CropLot",
 ]
 
 
@@ -50,6 +50,12 @@ class Yield_(SQLModel, table=True):
     product_id: Optional[str] = Field(default=None, foreign_key="products.id", index=True)
     meeting_id: Optional[str] = Field(default=None, foreign_key="meetings.id")
     farmer_submission_id: Optional[str] = Field(default=None, foreign_key="farmer_submissions.id")
+    # Which crop this row belongs to. Nullable: a silk type with no crop seasons configured
+    # yet has no lot to attach to, and every row written before crop lots existed has none.
+    crop_lot_id: Optional[str] = Field(default=None, foreign_key="crop_lots.id", index=True)
+    # The date the reported quantity was actually harvested. On the lot rather than only the
+    # month because harvest can straddle a month boundary within one crop.
+    harvest_date: Optional[date] = None
     district_id: str = Field(foreign_key="districts.id", index=True)
     seri_circle_id: str = Field(foreign_key="sericulture_circles.id", index=True)
     yield_month: str = Field(max_length=7, index=True)
@@ -120,6 +126,11 @@ class YieldInputEntry(SQLModel, table=True):
     __tablename__ = "yield_input_entries"
     id: str = Field(default_factory=_uuid, primary_key=True)
     parent_yield_id: str = Field(foreign_key="yields.id", index=True)
+    # Attributing consumed input to the same crop as the output it eventually produces is
+    # what makes the Yield View's Expected range correct across a month boundary. Without
+    # it the ratio is computed per calendar month, so DFL brushed in July against cocoons
+    # harvested in August reads as total failure followed by production from nothing.
+    crop_lot_id: Optional[str] = Field(default=None, foreign_key="crop_lots.id", index=True)
     farmer_id: str = Field(foreign_key="farmers.id", index=True)
     fig_id: Optional[str] = Field(default=None, foreign_key="figs.id", index=True)
     product_id: str = Field(foreign_key="products.id", index=True)
@@ -221,3 +232,56 @@ class FarmerDraftEntry(SQLModel, table=True):
     payload: dict = Field(sa_column=Column(JSON))
     updated_at: datetime = Field(default_factory=_now)
     __table_args__ = (UniqueConstraint("farmer_id", "draft_month"),)
+
+
+class CropLot(SQLModel, table=True):
+    """One farmer's output from one crop of one activity.
+
+    The unit of production the system was missing. A month is a reporting boundary; a crop is
+    the real thing being grown, and it routinely spans two of them. Everything that was wrong
+    because of that -- the Expected column across a month boundary, no forward visibility for
+    an FPC, no stable identifier to quote a buyer -- follows from having no row like this.
+
+    Keyed on (farmer, activity, season, year), and THAT CONSTRAINT IS THE STABLE-LOT-NUMBER
+    GUARANTEE: a second lot for the same farmer, activity and crop is structurally impossible,
+    so the number cannot change from one month to the next inside one crop.
+
+    Keyed on activity rather than silk type alone because a farmer may run Eri and Muga in the
+    same window, and may be both rearing and spinning -- a rearing crop yields cocoons and a
+    spinning run consumes them, so they cannot share an identifier.
+
+    crop_year is the year the crop STARTS: Jarua runs December into January.
+    """
+    __tablename__ = "crop_lots"
+    id: str = Field(default_factory=_uuid, primary_key=True)
+    # Opaque on purpose. Encoding season and silk type into the code looks helpful right up
+    # until a season is corrected and the code becomes a lie; the UI shows a derived label
+    # beside it instead, which regenerates from the attributes and cannot go stale.
+    lot_code: str = Field(unique=True, max_length=30, index=True)
+    farmer_id: str = Field(foreign_key="farmers.id", index=True)
+    fig_id: Optional[str] = Field(default=None, foreign_key="figs.id", index=True)
+    silk_type_id: str = Field(foreign_key="silk_types.id", index=True)
+    activity_id: str = Field(foreign_key="activities.id", index=True)
+    crop_season_id: str = Field(foreign_key="crop_seasons.id", index=True)
+    crop_year: int = Field(index=True)
+    land_id: Optional[str] = Field(default=None, foreign_key="lands.id")   # provenance
+    # Denormalised from the farmer at write time, like Yield_/Stock, so district and circle
+    # rollups never have to join through Fig -- which a solo farmer does not have.
+    district_id: str = Field(foreign_key="districts.id", index=True)
+    seri_circle_id: str = Field(foreign_key="sericulture_circles.id", index=True)
+    start_date: Optional[date] = None              # brushing date -- the forecast anchor
+    input_qty: Optional[float] = None              # e.g. DFL brushed, as declared at crop start
+    input_product_id: Optional[str] = Field(default=None, foreign_key="products.id")
+    expected_harvest_date: Optional[date] = None   # start_date + typical_cycle_days, overridable
+    expected_output_qty: Optional[Decimal] = Field(default=None, max_digits=14, decimal_places=2)
+    status: str = Field(default="PLANNED", max_length=20)
+    # PLANNED | IN_REARING | HARVESTING | CLOSED | ABANDONED
+    closed_at: Optional[datetime] = None
+    remarks: Optional[str] = Field(default=None, sa_column=Column(Text))
+    created_by_user_id: str = Field(foreign_key="users.id")
+    created_at: datetime = Field(default_factory=_now)
+    updated_at: datetime = Field(default_factory=_now)
+    __table_args__ = (
+        UniqueConstraint("farmer_id", "activity_id", "crop_season_id", "crop_year"),
+        Index("ix_crop_lots_district_status", "district_id", "status"),
+    )

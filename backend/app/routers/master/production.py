@@ -829,10 +829,11 @@ def update_crop_season(season_id: str, body: CropSeasonIn, user: User = Depends(
 def _crop_season_blockers(db: Session, season_id: str) -> list[str]:
     """What is using this season, so the admin sees it before deactivating or deleting.
 
-    Nothing references CropSeason yet -- CropLot arrives in the next change and adds its
-    count here. Kept as a real (empty) list rather than omitted so the endpoint's shape and
-    the frontend's usage check are settled from the start."""
-    return []
+    A season with open lots against it should not be quietly deactivated: the lots keep
+    pointing at it, and nothing else would surface that."""
+    from app.models import CropLot
+    lots = db.query(CropLot).filter(CropLot.crop_season_id == season_id).count()
+    return [f"{lots} crop lot(s)"] if lots else []
 
 
 @router.get("/crop-seasons/{season_id}/usage")

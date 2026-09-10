@@ -1,4 +1,5 @@
 """Meetings + Yields."""
+from datetime import date
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
@@ -18,7 +19,7 @@ from app.services.meeting_reports import (
 from app.models import (
     Meeting, Attendance, Yield_, Fig, Farmer, FigMember, User, MeetingCorrection, Stock,
     SilkTypeActivityProduct, Product, ByproductEntry, YieldInputEntry, Scheme,
-    InputSourceType, StapSourceType, Activity, LossReason, FarmerDraftEntry, _now,
+    InputSourceType, StapSourceType, Activity, LossReason, FarmerDraftEntry, CropLot, _now,
 )
 from app.schemas import MeetingIn, MeetingCorrectionIn, MeetingCorrectionRejectIn
 from app.core.scope import active_district
@@ -81,6 +82,19 @@ def _create_byproducts(db: Session, parent: Yield_, entries: list[dict]) -> list
     return created
 
 
+def _parse_harvest_date(raw) -> Optional[date]:
+    """Accept a real date, an ISO string, or nothing. A malformed value is rejected rather
+    than silently dropped -- a wrong harvest date quietly skews the forecast accuracy history."""
+    if raw in (None, ""):
+        return None
+    if isinstance(raw, date):
+        return raw
+    try:
+        return date.fromisoformat(str(raw)[:10])
+    except ValueError:
+        raise HTTPException(400, f"harvest_date must be YYYY-MM-DD, got {raw!r}")
+
+
 def _create_inputs(db: Session, parent: Yield_, stap: Optional[SilkTypeActivityProduct],
                    entries: list[dict]) -> list[YieldInputEntry]:
     created: list[YieldInputEntry] = []
@@ -122,6 +136,9 @@ def _create_inputs(db: Session, parent: Yield_, stap: Optional[SilkTypeActivityP
             scheme_id = None
         row = YieldInputEntry(
             parent_yield_id=parent.id, farmer_id=parent.farmer_id, fig_id=parent.fig_id,
+            # Inherited, never passed in: input consumed and output produced are by definition
+            # the same crop, and this is the attribution the Expected range depends on.
+            crop_lot_id=parent.crop_lot_id,
             district_id=parent.district_id, seri_circle_id=parent.seri_circle_id,
             product_id=product.id, yield_month=parent.yield_month, unit_of_measure=product.unit_of_measure,
             quantity=qty, source_type_id=source_type.id, scheme_id=scheme_id, remarks=e.get("remarks", "") or "",
@@ -206,10 +223,24 @@ def _apply_yield_entries(db: Session, entries: list[dict], *, yield_month: str, 
                 400, f"{farmer.first_name} {farmer.last_name} produced {actual:g} of "
                      f"{product_name} against a plan of {planned:g}. Please give a loss reason, "
                      f"or leave Qty Produced blank if the figure is not known yet.")
+        # Which crop this belongs to. Validated against the farmer and activity rather than
+        # trusted, so a client cannot file production under someone else's lot. Absent is
+        # normal and stays normal: a silk type with no crop seasons configured has no lot to
+        # point at, and those farmers keep submitting exactly as they did before crop lots.
+        crop_lot_id = e.get("crop_lot_id") or None
+        harvest_date = _parse_harvest_date(e.get("harvest_date"))
+        if crop_lot_id:
+            lot = db.query(CropLot).filter(CropLot.id == crop_lot_id).first()
+            if not lot:
+                raise HTTPException(400, f"Crop lot {crop_lot_id} not found")
+            if lot.farmer_id != farmer.id or lot.activity_id != stap.activity_id:
+                raise HTTPException(
+                    400, f"Crop lot {lot.lot_code} does not belong to this farmer and activity")
         row = Yield_(
             fig_id=fig_id, farmer_id=farmer.id, stap_id=stap.id,
             activity_id=stap.activity_id, product_id=stap.product_id,
             meeting_id=meeting_id, farmer_submission_id=farmer_submission_id,
+            crop_lot_id=crop_lot_id, harvest_date=harvest_date,
             district_id=farmer.district_id, seri_circle_id=farmer.seri_circle_id,
             yield_month=yield_month,
             planned_yield=planned, actual_yield=actual,

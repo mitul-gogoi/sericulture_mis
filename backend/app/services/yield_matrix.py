@@ -20,9 +20,10 @@ from sqlalchemy.orm import Session
 from app.models import (
     Farmer, Fig, FigMember, District, SericultureCircle, Yield_, ByproductEntry,
     YieldInputEntry, Stock, Product, ConversionStandard, InputSourceType, LossReason,
-    Meeting, Attendance,
+    Meeting, Attendance, CropLot,
 )
 from app.core.money import ZERO, money_div, to_money
+from app.services.crop_lots import OPEN_STATUSES
 
 LEVELS = ("state", "district", "sericulture_circle", "fig", "farmer", "meeting")
 
@@ -224,6 +225,77 @@ def matrix_input(db: Session, level: str, entity_ids: list[str], months: Optiona
         qty = float(qty or 0)
         cell["total"] += qty
         cell["by_source"][source_name] = cell["by_source"].get(source_name, 0.0) + qty
+    return out
+
+
+def matrix_crop_input(db: Session, level: str, entity_ids: list[str],
+                      months: Optional[list[str]],
+                      product_ids: Optional[list[str]]) -> dict[str, dict[str, float]]:
+    """Input quantity attributed to the CROPS that produced output in the selected window.
+
+    This is what makes the Expected range correct across a month boundary. A conversion
+    standard is a per-crop ratio, but matrix_input() above sums per calendar month -- so DFL
+    brushed in late July against cocoons harvested in mid-August made July read as total crop
+    failure and August as production from nothing. Neither figure was an arithmetic bug: the
+    month is simply the wrong denominator for a biological process.
+
+    So: find the crop lots that produced output inside the window, then sum every input ever
+    attributed to those lots, whichever month it was recorded in.
+
+    Two consequences worth being explicit about, because both are deliberate:
+
+    * Input belonging to a crop that has not yielded anything yet contributes NO expected
+      figure. That is honest -- a crop's conversion cannot be judged before it has produced
+      something -- and it is precisely what stops the input month reading as a failure.
+    * Rows with no crop lot (a silk type with no crop seasons configured, or anything recorded
+      before crop lots existed) are absent here, and build_matrix falls back to the month-scoped
+      figure for them, so their behaviour is unchanged.
+
+    Shape: {entity_id: {input_product_id: {"qty": float, "in_progress": bool}}}.
+    `in_progress` is true while every contributing crop is still open, which is what lets the
+    Yield View distinguish "this crop has not finished yet" from "this crop under-delivered" --
+    without it, the harvest month of a two-month crop reads as a shortfall for its whole first
+    month.
+    """
+    out_group, out_join = _group_and_join(level, Yield_)
+    lot_q = db.query(out_group, Yield_.crop_lot_id).select_from(Yield_)         .filter(Yield_.crop_lot_id.isnot(None))
+    if out_join:
+        lot_q = lot_q.join(*out_join)
+    lot_q = lot_q.filter(out_group.in_(entity_ids or [""]))
+    if months:
+        lot_q = lot_q.filter(Yield_.yield_month.in_(months))
+    lots_by_entity: dict[str, set[str]] = {}
+    all_lot_ids: set[str] = set()
+    for entity_id, lot_id in lot_q.distinct().all():
+        lots_by_entity.setdefault(entity_id, set()).add(lot_id)
+        all_lot_ids.add(lot_id)
+    if not all_lot_ids:
+        return {}
+    lot_open = {lid: st in OPEN_STATUSES for lid, st in
+                db.query(CropLot.id, CropLot.status).filter(CropLot.id.in_(all_lot_ids)).all()}
+
+    # Every input on those lots, across ALL months -- deliberately not filtered by `months`.
+    in_group, in_join = _group_and_join(level, YieldInputEntry)
+    q = db.query(in_group, YieldInputEntry.crop_lot_id, YieldInputEntry.product_id,
+                 func.sum(YieldInputEntry.quantity).label("qty")).select_from(YieldInputEntry)
+    if in_join:
+        q = q.join(*in_join)
+    q = q.filter(YieldInputEntry.crop_lot_id.in_(all_lot_ids))
+    if product_ids:
+        q = q.filter(YieldInputEntry.product_id.in_(product_ids))
+    out: dict[str, dict[str, dict]] = {}
+    for entity_id, lot_id, product_id, qty in q.group_by(
+            in_group, YieldInputEntry.crop_lot_id, YieldInputEntry.product_id).all():
+        # An input row is only counted for an entity that actually harvested that lot in the
+        # window. At farmer level the two always coincide; at district or state level they
+        # would otherwise pull in lots that produced nothing in this window.
+        if lot_id not in lots_by_entity.get(entity_id, ()):
+            continue
+        cell = out.setdefault(entity_id, {}).setdefault(
+            product_id, {"qty": 0.0, "in_progress": True})
+        cell["qty"] += float(qty or 0)
+        # One finished crop in the mix means the comparison is at least partly real.
+        cell["in_progress"] = cell["in_progress"] and lot_open.get(lot_id, False)
     return out
 
 
@@ -439,6 +511,10 @@ def build_matrix(db: Session, level: str, entities: list[dict], months: Optional
     entity_ids = [e["id"] for e in entities]
 
     inputs = matrix_input(db, level, entity_ids, months, input_ids)
+    # Crop-scoped input, used ONLY to drive the Expected range -- see matrix_crop_input.
+    # The INPUT columns themselves keep showing the month-scoped figure, which is what an
+    # officer asking "what was consumed in July" actually wants.
+    crop_inputs = matrix_crop_input(db, level, entity_ids, months, input_ids)
     outputs = matrix_output(db, level, entity_ids, months, output_ids)
     stocks = matrix_stock(db, level, entity_ids, stock_ids)
 
@@ -496,10 +572,20 @@ def build_matrix(db: Session, level: str, entities: list[dict], months: Optional
             cell = outputs.get(eid, {}).get(pid, _new_output_cell())
             expected: dict[str, Optional[dict]] = {}
             for s in standards_by_output.get(pid, []):
-                in_qty = inputs.get(eid, {}).get(s.input_product_id, {}).get("total", 0.0)
+                # Prefer the crop-scoped quantity: a conversion standard is a per-crop ratio,
+                # so applying it to one month of a crop that spans two is simply wrong. Falls
+                # back to the month-scoped figure for rows that carry no crop lot, which keeps
+                # pre-crop-lot data and unseasoned silk types behaving exactly as before.
+                crop_cell = crop_inputs.get(eid, {}).get(s.input_product_id)
+                if crop_cell is not None:
+                    in_qty, per_crop = crop_cell["qty"], True
+                    in_progress = crop_cell["in_progress"]
+                else:
+                    in_qty = inputs.get(eid, {}).get(s.input_product_id, {}).get("total", 0.0)
+                    per_crop, in_progress = False, False
                 expected[s.id] = {
                     "min": round(in_qty * s.min_pct / 100, 3), "max": round(in_qty * s.max_pct / 100, 3),
-                    "input_qty": in_qty,
+                    "input_qty": in_qty, "per_crop": per_crop, "in_progress": in_progress,
                 } if in_qty else None
             sold_qty = cell["sold_quantity"]
             out_cell[pid] = {
