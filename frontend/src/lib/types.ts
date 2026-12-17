@@ -145,15 +145,6 @@ export interface Farmer {
   education_level_id?: string | null; experience_years?: number;
   caste_id?: string | null; religion_id?: string | null;
   family_member_male?: number; family_member_female?: number;
-  // Head of the family. Two farmers naming the same head are one household — that is how
-  // "families enrolled" is counted. Like the farmer's own Aadhaar, only a mask is sent to
-  // the client; the blind index used for grouping never leaves the server.
-  head_name?: string | null;
-  head_relation?: string | null;
-  head_aadhaar_masked?: string | null;
-  individual_income_annual?: number | null;
-  household_income_annual?: number | null;
-  income_proof_path?: string | null;
   district_id: string; seri_circle_id: string; village_name: string;
   gaon_panchayat?: string | null; development_block?: string | null; post_office?: string | null;
   pin_code?: string | null;
@@ -616,20 +607,6 @@ export interface ActivityOnboardingResponse {
   items: ActivityOnboardingItem[];
   /** Headcount. Lower than the sum of `farmers` whenever anyone does more than one activity. */
   distinct_farmers: number;
-}
-
-export interface FamilySummaryItem {
-  district_id: string; district_name: string; families: number; unlinked: number;
-}
-export interface FamilySummaryResponse {
-  items: FamilySummaryItem[];
-  /** Distinct heads of family. Lower than `farmers` whenever a household has registered
-   *  more than one earning member. */
-  families: number;
-  farmers: number;
-  /** Farmers with no head recorded — each counted as its own family, surfaced so the
-   *  data-quality backlog is visible rather than silently inflating the headline. */
-  unlinked: number;
 }
 
 export interface BulkRowError { row: number; name: string; errors: string[] }

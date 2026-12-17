@@ -140,7 +140,7 @@ def verify() -> None:
     The Aadhaar check is the one that matters. A key mismatch is completely silent — the
     restore succeeds, the row counts look right, and the data is simply wrong: ciphertext
     will not decrypt and every hash you compute locally disagrees with the stored one, so
-    duplicate detection and family grouping quietly stop working. It cost an hour of
+    duplicate detection quietly stops working. It cost an hour of
     debugging once; it is two queries to rule out.
     """
     from sqlalchemy import text  # noqa: E402

@@ -1,6 +1,5 @@
 """Farmer model."""
 from datetime import datetime, date
-from decimal import Decimal
 from typing import Optional, List
 from sqlmodel import SQLModel, Field, Column, JSON
 from ._common import _uuid, _now
@@ -34,23 +33,6 @@ class Farmer(SQLModel, table=True):
     religion_id: Optional[str] = Field(default=None, foreign_key="religions.id")
     family_member_male: int = 0
     family_member_female: int = 0
-    # Head of the family. This is what makes "how many families are enrolled" answerable:
-    # farmers sharing a head_aadhaar_hash are one household, so families =
-    # COUNT(DISTINCT head_aadhaar_hash). Deliberately NOT unique — many farmers share a head.
-    #
-    # Only the blind index and the last 4 are kept, never a reversible copy: the head is a
-    # third party who was not present at registration, so their full number must not be
-    # recoverable from this database. (Contrast the farmer's own aadhaar_enc above, which
-    # exists so the farmer can see their own number on their profile.)
-    head_name: Optional[str] = Field(default=None, max_length=160)
-    head_relation: Optional[str] = Field(default=None, max_length=20)  # Self | Spouse | Son | ...
-    head_aadhaar_last4: Optional[str] = Field(default=None, max_length=4)
-    head_aadhaar_hash: Optional[str] = Field(default=None, max_length=64, index=True)
-    # Optional. The proof follows the photo_path/passbook_path convention — a path into the
-    # uploads volume, not a blob.
-    individual_income_annual: Optional[Decimal] = Field(default=None, max_digits=14, decimal_places=2)
-    household_income_annual: Optional[Decimal] = Field(default=None, max_digits=14, decimal_places=2)
-    income_proof_path: Optional[str] = Field(default=None, max_length=500)
     district_id: str = Field(foreign_key="districts.id", index=True)
     seri_circle_id: str = Field(foreign_key="sericulture_circles.id", index=True)
     village_name: str = Field(max_length=120)

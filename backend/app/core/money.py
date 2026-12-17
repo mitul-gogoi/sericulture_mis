@@ -23,7 +23,7 @@ fails loudly at the first request instead of quietly banking a wrong number.
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional, Union
 
-__all__ = ["PAISA", "ZERO", "to_money", "money_or_none", "money_mul", "money_div"]
+__all__ = ["PAISA", "ZERO", "to_money", "money_mul", "money_div"]
 
 PAISA = Decimal("0.01")
 ZERO = Decimal("0.00")
@@ -47,17 +47,6 @@ def to_money(value: Numeric, default: Decimal = ZERO) -> Decimal:
     if not isinstance(value, Decimal):
         value = Decimal(str(value))
     return value.quantize(PAISA, rounding=ROUND_HALF_UP)
-
-
-def money_or_none(value: Numeric) -> Optional[Decimal]:
-    """Like `to_money`, but keeps "not supplied" distinct from zero.
-
-    For the optional income fields, where a blank must stay NULL rather than becoming
-    a declared income of nothing.
-    """
-    if value is None or value == "":
-        return None
-    return to_money(value)
 
 
 def money_mul(quantity: Union[int, float, Decimal, None], rate: Numeric) -> Decimal:

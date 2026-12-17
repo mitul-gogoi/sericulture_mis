@@ -6,7 +6,6 @@ import { LandsList } from "@/components/LandsList";
 import { AssetRowsEditor, type AssetRow } from "@/components/AssetRowsEditor";
 import { AssetsList } from "@/components/AssetsList";
 import { StapGroupPicker } from "./StapGroupPicker";
-import { HeadOfFamilyFields } from "./HeadOfFamilyFields";
 import { lacName } from "@/lib/lac";
 import type { Farmer, SericultureCircle, Lac, Caste, Religion, EducationLevel, Activity, AssetType, SilkTypeActivityProduct, Land, AssetInstance } from "@/lib/types";
 
@@ -19,9 +18,6 @@ export interface FarmerEditForm {
   stap_ids: string[]; experience_activity_ids: string[];
   farmer_type: string; education_level_id: string; experience_years: number;
   caste_id: string; religion_id: string; family_member_male: number; family_member_female: number;
-  head_name: string; head_relation: string; head_aadhaar_no: string;
-  individual_income_annual: string; household_income_annual: string;
-  income_proof_path: string | null;
   photo_path: string | null;
   account_number: string; bank_name: string; branch_name: string; ifsc_code: string; passbook_path: string | null;
 }
@@ -41,7 +37,6 @@ export function FarmerEditModal({
   editCircles, lacs, educationLevels, castes, religions, activities, staps, assetTypes,
   editLands, editAssets, editNewLands, setEditNewLands, editNewAssets, setEditNewAssets,
   onDeleteLand, onDeleteAsset, aadhaarDirty, setAadhaarDirty,
-  headAadhaarDirty, setHeadAadhaarDirty,
 }: {
   editing: Farmer; editForm: FarmerEditForm; setEditForm: (f: FarmerEditForm) => void;
   onClose: () => void; onSubmit: (e: React.FormEvent) => void;
@@ -52,7 +47,6 @@ export function FarmerEditModal({
   editNewAssets: AssetRow[]; setEditNewAssets: (rows: AssetRow[]) => void;
   onDeleteLand: (landId: string) => void; onDeleteAsset: (assetId: string) => void;
   aadhaarDirty: boolean; setAadhaarDirty: (v: boolean) => void;
-  headAadhaarDirty: boolean; setHeadAadhaarDirty: (v: boolean) => void;
 }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(26,29,26,0.45)" }}>
@@ -136,30 +130,6 @@ export function FarmerEditModal({
             </select></div>
           <div><label className="label-tag">Family members (male)</label><input type="number" min={0} className="input mt-1" value={editForm.family_member_male} onChange={(e) => setEditForm({ ...editForm, family_member_male: Number(e.target.value) })} /></div>
           <div><label className="label-tag">Family members (female)</label><input type="number" min={0} className="input mt-1" value={editForm.family_member_female} onChange={(e) => setEditForm({ ...editForm, family_member_female: Number(e.target.value) })} /></div>
-
-          <div className="col-span-full border-t pt-4" style={{ borderColor: "var(--border)" }}>
-            <h4 className="font-heading text-sm font-bold">Head of family &amp; income</h4>
-          </div>
-          <HeadOfFamilyFields
-            headName={editForm.head_name} headRelation={editForm.head_relation}
-            headAadhaar={editForm.head_aadhaar_no}
-            individualIncome={editForm.individual_income_annual}
-            householdIncome={editForm.household_income_annual}
-            incomeProofPath={editForm.income_proof_path}
-            onChange={(patch) => setEditForm({ ...editForm, ...patch })}
-            existingMasked={editing?.head_aadhaar_masked ?? null}
-            aadhaarDirty={headAadhaarDirty}
-            onAadhaarFocus={() => {
-              if (!headAadhaarDirty) {
-                setHeadAadhaarDirty(true);
-                setEditForm({ ...editForm, head_aadhaar_no: "" });
-              }
-            }}
-            onKeepExisting={() => {
-              setHeadAadhaarDirty(false);
-              setEditForm({ ...editForm, head_aadhaar_no: "" });
-            }}
-          />
 
           {/* ---- 4. Sericulture activity ---- */}
           <SectionHeading>Sericulture activity</SectionHeading>

@@ -4,7 +4,6 @@ import FileUpload from "@/components/FileUpload";
 import { LandRowsEditor, type LandRow } from "@/components/LandRowsEditor";
 import { AssetRowsEditor, type AssetRow } from "@/components/AssetRowsEditor";
 import { StapGroupPicker } from "./StapGroupPicker";
-import { HeadOfFamilyFields } from "./HeadOfFamilyFields";
 import { lacName } from "@/lib/lac";
 import type { District, SericultureCircle, Lac, Caste, Religion, EducationLevel, Activity, AssetType, SilkTypeActivityProduct, Farmer } from "@/lib/types";
 
@@ -17,9 +16,6 @@ export interface FarmerForm {
   stap_ids: string[]; experience_activity_ids: string[];
   farmer_type: string; education_level_id: string; experience_years: number;
   caste_id: string; religion_id: string; family_member_male: number; family_member_female: number;
-  head_name: string; head_relation: string; head_aadhaar_no: string;
-  individual_income_annual: string; household_income_annual: string;
-  income_proof_path: string | null;
   photo_path: string | null;
   account_number: string; bank_name: string; branch_name: string; ifsc_code: string; passbook_path: string | null;
   lands: LandRow[]; assets: AssetRow[];
@@ -142,18 +138,7 @@ export function FarmerRegisterModal({
           <div><label className="label-tag">Family members (male)</label><input type="number" min={0} className="input mt-1" value={form.family_member_male} onChange={(e) => setForm({ ...form, family_member_male: Number(e.target.value) })} /></div>
           <div><label className="label-tag">Family members (female)</label><input type="number" min={0} className="input mt-1" value={form.family_member_female} onChange={(e) => setForm({ ...form, family_member_female: Number(e.target.value) })} /></div>
 
-          {/* ---- 4. Head of family & income ---- */}
-          <SectionHeading>Head of family &amp; income</SectionHeading>
-          <HeadOfFamilyFields
-            headName={form.head_name} headRelation={form.head_relation}
-            headAadhaar={form.head_aadhaar_no}
-            individualIncome={form.individual_income_annual}
-            householdIncome={form.household_income_annual}
-            incomeProofPath={form.income_proof_path}
-            onChange={(patch) => setForm({ ...form, ...patch })}
-          />
-
-          {/* ---- 5. Sericulture activity ---- */}
+          {/* ---- 4. Sericulture activity ---- */}
           <SectionHeading>Sericulture activity</SectionHeading>
           <div className="col-span-full">
             <label className="label-tag">Silk type / activity</label>

@@ -2502,27 +2502,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/reports/family-summary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Family Summary
-         * @description How many families are enrolled, grouped by head of family. No period params at all
-         *     means all-time (cumulative).
-         */
-        get: operations["family_summary_api_reports_family_summary_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/reports/export": {
         parameters: {
             query?: never;
@@ -3651,18 +3630,6 @@ export interface components {
              * @default 0
              */
             family_member_female: number;
-            /** Head Name */
-            head_name: string;
-            /** Head Relation */
-            head_relation: string;
-            /** Head Aadhaar No */
-            head_aadhaar_no?: string | null;
-            /** Individual Income Annual */
-            individual_income_annual?: number | string | null;
-            /** Household Income Annual */
-            household_income_annual?: number | string | null;
-            /** Income Proof Path */
-            income_proof_path?: string | null;
             /** District Id */
             district_id: string;
             /** Seri Circle Id */
@@ -3774,18 +3741,6 @@ export interface components {
             family_member_male?: number | null;
             /** Family Member Female */
             family_member_female?: number | null;
-            /** Head Name */
-            head_name?: string | null;
-            /** Head Relation */
-            head_relation?: string | null;
-            /** Head Aadhaar No */
-            head_aadhaar_no?: string | null;
-            /** Individual Income Annual */
-            individual_income_annual?: number | string | null;
-            /** Household Income Annual */
-            household_income_annual?: number | string | null;
-            /** Income Proof Path */
-            income_proof_path?: string | null;
             /** Seri Circle Id */
             seri_circle_id?: string | null;
             /** Village Name */
@@ -10719,40 +10674,6 @@ export interface operations {
         };
     };
     activity_onboarding_api_reports_activity_onboarding_get: {
-        parameters: {
-            query?: {
-                district_id?: string | null;
-                month?: string | null;
-                from_date?: string | null;
-                to_date?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    family_summary_api_reports_family_summary_get: {
         parameters: {
             query?: {
                 district_id?: string | null;

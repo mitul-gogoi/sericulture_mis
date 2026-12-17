@@ -15,7 +15,7 @@ ALLOWED = {"jpg", "jpeg", "png", "webp", "pdf"}
 
 def _build_folder(category: str, db: Session, user: User, district_id: str | None,
                   seri_circle_id: str | None, farmer_identifier: str | None, month: str | None) -> str:
-    if category in ("farmer_photo", "farmer_passbook", "income_proof"):
+    if category in ("farmer_photo", "farmer_passbook"):
         district = db.query(District).filter(District.id == district_id).first() if district_id else None
         circle = db.query(SericultureCircle).filter(SericultureCircle.id == seri_circle_id).first() if seri_circle_id else None
         district_name = _safe_segment(district.district_name if district else "Unknown District")

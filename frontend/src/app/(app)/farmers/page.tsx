@@ -19,7 +19,7 @@ import { FarmerFilterPanel, type FarmerReportFilters } from "@/components/farmer
 import { FarmerRegisterModal, type FarmerForm } from "@/components/farmers/FarmerRegisterModal";
 import { FarmerEditModal, type FarmerEditForm } from "@/components/farmers/FarmerEditModal";
 import { FarmerViewModal } from "@/components/farmers/FarmerViewModal";
-import type { Farmer, District, SericultureCircle, Lac, SilkTypeActivityProduct, Caste, Religion, EducationLevel, Activity, Land, AssetType, AssetInstance, ActivityOnboardingResponse, FamilySummaryResponse } from "@/lib/types";
+import type { Farmer, District, SericultureCircle, Lac, SilkTypeActivityProduct, Caste, Religion, EducationLevel, Activity, Land, AssetType, AssetInstance, ActivityOnboardingResponse } from "@/lib/types";
 
 const MultiSeriesTrendChart = dynamic(() => import("../dashboard/charts").then((m) => m.MultiSeriesTrendChart), { ssr: false });
 
@@ -33,8 +33,6 @@ const emptyForm = (): FarmerForm => ({
   stap_ids: [], experience_activity_ids: [],
   farmer_type: "Small", education_level_id: "", experience_years: 0,
   caste_id: "", religion_id: "", family_member_male: 0, family_member_female: 0,
-  head_name: "", head_relation: "", head_aadhaar_no: "",
-  individual_income_annual: "", household_income_annual: "", income_proof_path: null,
   photo_path: null,
   account_number: "", bank_name: "", branch_name: "", ifsc_code: "", passbook_path: null,
   lands: [], assets: [],
@@ -52,12 +50,6 @@ function toApiBody(form: Record<string, any>) {
   if (!body.caste_id) body.caste_id = null;
   if (!body.religion_id) body.religion_id = null;
   if (!body.education_level_id) body.education_level_id = null;
-  // Income fields are held as strings by the form (an <input type=number> yields a
-  // string) but the API takes a number or null; "" would fail validation.
-  for (const k of ["individual_income_annual", "household_income_annual"]) {
-    body[k] = body[k] === "" || body[k] === undefined ? null : Number(body[k]);
-  }
-  if (!body.head_aadhaar_no) delete body.head_aadhaar_no;
   // Every one of these is an optional FK. An empty string is NOT null to Postgres, so
   // sending "" fails the foreign-key constraint with a 500 instead of storing "unset" —
   // which is exactly what happens when a farmer is registered with no silk type /
@@ -110,7 +102,6 @@ export default function FarmersPage() {
   // False until the admin actually types a new Aadhaar. While false, submitEdit drops the
   // field from the PATCH so the masked placeholder can never overwrite the stored number.
   const [aadhaarDirty, setAadhaarDirty] = useState(false);
-  const [headAadhaarDirty, setHeadAadhaarDirty] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
 
   useEffect(() => {
@@ -173,13 +164,6 @@ export default function FarmersPage() {
     enabled: user?.role === "STATE_ADMIN" || user?.role === "DISTRICT_ADMIN",
   });
   const activitySum = (activityOnboarding?.items ?? []).reduce((n, i) => n + i.farmers, 0);
-
-  // Shares the period controls above, so the two rollups always describe the same window.
-  const { data: familySummary } = useQuery<FamilySummaryResponse>({
-    queryKey: ["family-summary", activityParams],
-    queryFn: async () => (await api.get("/reports/family-summary", { params: activityParams })).data,
-    enabled: user?.role === "STATE_ADMIN" || user?.role === "DISTRICT_ADMIN",
-  });
 
   const { data: districts = [] } = useQuery<District[]>({ queryKey: ["districts"], queryFn: async () => (await api.get("/master/districts")).data });
   const { data: lacs = [] } = useQuery<Lac[]>({ queryKey: ["lacs-all"], queryFn: async () => (await api.get("/master/lacs")).data });
@@ -275,7 +259,6 @@ export default function FarmersPage() {
     setEditNewLands([]);
     setEditNewAssets([]);
     setAadhaarDirty(false);
-    setHeadAadhaarDirty(false);
     setEditForm({
       first_name: f.first_name, middle_name: f.middle_name || "", last_name: f.last_name,
       gender: f.gender, date_of_birth: f.date_of_birth ? f.date_of_birth.slice(0, 10) : "",
@@ -289,13 +272,6 @@ export default function FarmersPage() {
       education_level_id: f.education_level_id || "", experience_years: f.experience_years || 0,
       caste_id: f.caste_id || "", religion_id: f.religion_id || "",
       family_member_male: f.family_member_male || 0, family_member_female: f.family_member_female || 0,
-      head_name: f.head_name || "", head_relation: f.head_relation || "",
-      // Left blank on purpose: the masked value is rendered from `editing`, and an
-      // untouched field must not be written back over the stored fingerprint.
-      head_aadhaar_no: "",
-      individual_income_annual: f.individual_income_annual?.toString() ?? "",
-      household_income_annual: f.household_income_annual?.toString() ?? "",
-      income_proof_path: f.income_proof_path || null,
       photo_path: f.photo_path || null,
       account_number: f.account_number || "", bank_name: f.bank_name || "",
       branch_name: f.branch_name || "", ifsc_code: f.ifsc_code || "", passbook_path: f.passbook_path || null,
@@ -309,7 +285,6 @@ export default function FarmersPage() {
       const editBody = toApiBody(editForm);
       // Untouched Aadhaar must not be sent at all — see aadhaarDirty above.
       if (!aadhaarDirty) delete editBody.aadhaar_no;
-      if (!headAadhaarDirty) delete editBody.head_aadhaar_no;
       await api.patch(`/farmers/${editing.id}`, editBody);
       const newLands = editNewLands.filter((row) => row.dag_no || row.patta_no);
       for (const row of newLands) {
@@ -369,7 +344,6 @@ export default function FarmersPage() {
       toast.success(f.is_active ? "Farmer deactivated" : "Farmer activated");
       qc.invalidateQueries({ queryKey: ["farmers"] });
       qc.invalidateQueries({ queryKey: ["farmers-report"] });
-      qc.invalidateQueries({ queryKey: ["family-summary"] });
     } catch (e: any) { toast.error(fmtErr(e.response?.data?.detail)); }
   };
 
@@ -460,58 +434,6 @@ export default function FarmersPage() {
           </div>
           {chartData.length === 0 && (
             <div className="text-sm text-center py-6" style={{ color: "var(--text-muted)" }}>No data yet</div>
-          )}
-        </div>
-      )}
-
-      {(user?.role === "STATE_ADMIN" || user?.role === "DISTRICT_ADMIN") && familySummary && (
-        <div className="card p-6 mt-6" data-testid="family-summary">
-          <div className="flex items-center justify-between mb-1 flex-wrap gap-3">
-            <div className="flex items-center gap-2">
-              <ChartLineUp size={20} weight="duotone" color="#2D5134" />
-              <h3 className="font-heading text-lg font-bold">Families enrolled</h3>
-            </div>
-            <ExportButtons report="family-summary" params={activityParams} />
-          </div>
-          <p className="text-xs mb-4" style={{ color: "var(--text-muted)" }}>
-            Counted by head of family, so several earning members of one household count once.
-            Uses the same period selected below.
-          </p>
-          <div className="flex gap-8 flex-wrap">
-            <div>
-              <div className="label-tag">Families</div>
-              <div className="font-heading text-3xl font-bold" data-testid="family-count"
-                   style={{ color: "var(--primary)" }}>{familySummary.families}</div>
-            </div>
-            <div>
-              <div className="label-tag">Farmers</div>
-              <div className="font-heading text-3xl font-bold">{familySummary.farmers}</div>
-            </div>
-            {familySummary.unlinked > 0 && (
-              <div>
-                <div className="label-tag">No head recorded</div>
-                <div className="font-heading text-3xl font-bold" style={{ color: "var(--warning)" }}>
-                  {familySummary.unlinked}
-                </div>
-                <div className="text-xs" style={{ color: "var(--text-muted)" }}>
-                  counted as one family each
-                </div>
-              </div>
-            )}
-          </div>
-          {familySummary.items.length > 1 && (
-            <div className="overflow-x-auto mt-4">
-              <table className="seri-table">
-                <thead><tr><th>District</th><th>Families</th><th>No head recorded</th></tr></thead>
-                <tbody>
-                  {familySummary.items.map((r) => (
-                    <tr key={r.district_id}>
-                      <td>{r.district_name}</td><td>{r.families}</td><td>{r.unlinked}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
           )}
         </div>
       )}
@@ -607,10 +529,7 @@ export default function FarmersPage() {
 
       {transferOpen && (
         <TransferFarmerModal circles={circles} onClose={() => setTransferOpen(false)}
-          onTransferred={() => {
-            qc.invalidateQueries({ queryKey: ["farmers-report"] });
-            qc.invalidateQueries({ queryKey: ["family-summary"] });
-          }} />
+          onTransferred={() => qc.invalidateQueries({ queryKey: ["farmers-report"] })} />
       )}
       {bulkOpen && (
         <BulkUploadModal
@@ -630,7 +549,6 @@ export default function FarmersPage() {
           editNewAssets={editNewAssets} setEditNewAssets={setEditNewAssets}
           onDeleteLand={deleteLand} onDeleteAsset={deleteAsset}
           aadhaarDirty={aadhaarDirty} setAadhaarDirty={setAadhaarDirty}
-          headAadhaarDirty={headAadhaarDirty} setHeadAadhaarDirty={setHeadAadhaarDirty}
         />
       )}
 

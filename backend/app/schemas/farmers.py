@@ -1,7 +1,6 @@
 """Farmer request DTOs."""
 from typing import List, Optional
 from datetime import date
-from decimal import Decimal
 from pydantic import BaseModel, Field
 from .lands import LandDetailIn
 from .assets import AssetDetailIn
@@ -31,17 +30,6 @@ class FarmerIn(BaseModel):
     religion_id: Optional[str] = None
     family_member_male: int = 0
     family_member_female: int = 0
-    # Head of the family. Mandatory: this is the key that makes families countable.
-    # `head_aadhaar_no` is WRITE-ONLY like `aadhaar_no` above — the digits are hashed to a
-    # blind index and reduced to last-4, then discarded. No reversible copy is kept, because
-    # the head is a third party who was not present at registration. When head_relation is
-    # "Self" the router derives both from the farmer's own Aadhaar, so it need not be retyped.
-    head_name: str
-    head_relation: str
-    head_aadhaar_no: Optional[str] = None
-    individual_income_annual: Optional[Decimal] = None
-    household_income_annual: Optional[Decimal] = None
-    income_proof_path: Optional[str] = None
     district_id: str
     seri_circle_id: str
     village_name: str
@@ -78,14 +66,6 @@ class FarmerUpdateIn(BaseModel):
     religion_id: Optional[str] = None
     family_member_male: Optional[int] = None
     family_member_female: Optional[int] = None
-    # Absent / None / "" all mean "leave unchanged", matching how aadhaar_no already behaves —
-    # the edit form round-trips a masked placeholder, which must never overwrite the stored hash.
-    head_name: Optional[str] = None
-    head_relation: Optional[str] = None
-    head_aadhaar_no: Optional[str] = None
-    individual_income_annual: Optional[Decimal] = None
-    household_income_annual: Optional[Decimal] = None
-    income_proof_path: Optional[str] = None
     seri_circle_id: Optional[str] = None
     village_name: Optional[str] = None
     gaon_panchayat: Optional[str] = None
