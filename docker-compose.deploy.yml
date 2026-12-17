@@ -1,0 +1,86 @@
+# Sericulture MIS application stack -- APP SERVER, 192.168.18.193.
+#
+# This is the file the running stack was started from. It differs from
+# docker-compose.prod.yml in two ways:
+#   - Caddy's config is ./Caddyfile.http, which serves the domain over HTTPS and also
+#     keeps the bare IP working over plain HTTP
+#   - the bind mounts carry ":Z" (see below)
+# The certificate and key live in ./certs on the server only; that folder is gitignored.
+#
+# The ":Z" is permanent for Rocky Linux: the Caddyfile and certs bind mounts carry
+# ":ro,Z". SELinux runs Enforcing here and denies container access to bind-mounted
+# host paths unless they are relabelled. Without the Z, Caddy exits reporting its config
+# file is missing. Named volumes are relabelled automatically; bind mounts are not.
+#
+# There is deliberately NO database service. PostgreSQL runs on 192.168.18.194 and the
+# only link is DATABASE_URL in backend/.env.docker.
+services:
+  backend:
+    build: ./backend
+    image: seri-backend:latest
+    container_name: seri-backend
+    env_file:
+      - ./backend/.env.docker
+    environment:
+      UPLOAD_ROOT: /data/uploads
+    volumes:
+      # Farmer photographs and passbooks. A named volume, so they survive the container
+      # being replaced. Not in the image and not in the database -- back this up separately.
+      - backend_uploads:/data/uploads
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    # No "ports:" -- only Caddy reaches the backend, over this file's private network.
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # Empty = call the same origin the page was served from, so the browser hits
+        # http://192.168.18.193/api/... through Caddy. Keeps the image portable across
+        # the eventual domain change with no rebuild.
+        NEXT_PUBLIC_BACKEND_URL: ""
+    image: seri-frontend:latest
+    container_name: seri-frontend
+    environment:
+      # Next's standalone server reads HOSTNAME; Docker sets it to the container id, so
+      # without this it binds to that name instead of all interfaces and Caddy cannot
+      # reach it.
+      HOSTNAME: 0.0.0.0
+    depends_on:
+      - backend
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  caddy:
+    image: caddy:2
+    container_name: seri-caddy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile.http:/etc/caddy/Caddyfile:ro,Z
+      # :Z again -- SELinux denies unlabelled bind mounts, and Caddy would
+      # otherwise exit reporting the certificate file is missing.
+      - ./certs:/etc/ssl/dept:ro,Z
+      - caddy_data:/data
+    depends_on:
+      - backend
+      - frontend
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  backend_uploads:
+  caddy_data:

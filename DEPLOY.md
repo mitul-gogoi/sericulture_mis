@@ -35,7 +35,7 @@ For day-to-day local development instead, see `CLAUDE.md`.
 > | | Planned | Actual on `.193` |
 > |---|---|---|
 > | Repo directory | `/opt/sericulture` | **`/opt/sericulture/app`** |
-> | Compose file | `docker-compose.prod.yml` | **`docker-compose.deploy.yml`** (IP-only, HTTP, no certificate yet) |
+> | Compose file | `docker-compose.prod.yml` | **`docker-compose.deploy.yml`** with `Caddyfile.http` (HTTPS for the domain, plain HTTP for the bare IP) |
 > | Internet | assumed | **none** — see Part 11's offline route |
 >
 > `deploy.sh` works this out for itself by asking the running container which compose file

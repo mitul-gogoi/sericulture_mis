@@ -1,0 +1,71 @@
+# APP SERVER 192.168.18.193 (public 157.20.175.106).
+#
+# Three blocks on purpose, during the DNS transition:
+#
+#   silkmis.assam.gov.in         -> HTTPS, using the department's GoDaddy wildcard certificate
+#   http://silkmis.assam.gov.in  -> redirect to HTTPS
+#   :80                          -> plain HTTP, so the bare public IP keeps working
+#
+# Caddy matches the named block by Host header and falls through to :80 for anything else,
+# so one instance serves both. Remove the :80 block once the domain is confirmed working
+# and everyone has moved over.
+#
+# The explicit `tls` directive means Caddy uses these files and never attempts ACME --
+# which could not succeed for a wildcard over an HTTP challenge in any case.
+
+silkmis.assam.gov.in {
+	tls /etc/ssl/dept/certificate.crt /etc/ssl/dept/private.key
+
+	# Matches BOTH bare /api and /api/... . "handle /api/*" alone silently misses the
+	# bare /api health endpoint, which then falls through to Next.js and returns its
+	# 404 page instead of the API's JSON.
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy backend:8001
+	}
+	handle {
+		reverse_proxy frontend:3000
+	}
+
+	encode gzip zstd
+
+	# Uploaded evidence photos and passbooks pass through here, so keep them out of
+	# shared caches and stop the browser guessing content types. HSTS is safe to send
+	# now that this hostname is genuinely HTTPS-only.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
+
+# Plain HTTP for the domain goes to HTTPS. Without this block the :80 catch-all below
+# answers it and serves the login page unencrypted -- Caddy's automatic redirect is
+# shadowed by an explicit :80 site.
+http://silkmis.assam.gov.in {
+	redir https://silkmis.assam.gov.in{uri} permanent
+}
+
+# Bare IP over plain HTTP -- transitional, delete once the domain is live.
+# Deliberately no HSTS here: sending it from an IP-addressed host is meaningless, and
+# sending it over plain HTTP is ignored by browsers anyway.
+:80 {
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy backend:8001
+	}
+	handle {
+		reverse_proxy frontend:3000
+	}
+
+	encode gzip zstd
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}

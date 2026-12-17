@@ -130,8 +130,8 @@ if [[ "$BUILD_FRONTEND" -eq 1 ]]; then
   log "4b/6 Building seri-frontend (linux/amd64)"
   # EMPTY on purpose. frontend/src/lib/api.ts falls back to "" which means "call the same
   # origin the page came from", so the browser hits http://<server>/api/... through Caddy.
-  # Passing it explicitly here rather than relying on the compose file, because the compose
-  # file that runs on the server (docker-compose.deploy.yml) is not in this repo.
+  # Passing it explicitly here rather than relying on the compose file, so the build does not
+  # depend on which compose file (deploy or prod) happens to be in use.
   docker build "${BUILD_FLAGS[@]}" \
     --build-arg NEXT_PUBLIC_BACKEND_URL= \
     -t seri-frontend:latest ./frontend
